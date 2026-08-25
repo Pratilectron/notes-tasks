@@ -1,0 +1,33 @@
+# Secrets & local config
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Python venv (if present)
+.venv/
+
+# Node (if added later)
+node_modules/
+
+# Runtime data (not source)
+data/app.sqlite
+data/app.sqlite-wal
+data/app.sqlite-shm
+data/users.json
+data/logs/
+data/realtime.state.json
+data/*.zip
+
+# Workerman runtime
+workerman.log
+workerman.*.pid
+
+# Netlify local
+.netlify/
+
+# Keep frontend assets in ./vendor/ (alpine, quill, etc.) — do not ignore that folder.
+# PHP deps from `composer install` land in ./vendor/ too; commit lock file, run install on deploy.

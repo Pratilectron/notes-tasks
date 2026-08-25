@@ -1,0 +1,9 @@
+{
+    "name": "systemos/notes-tasks-realtime",
+    "description": "Notes & Tasks realtime websocket runtime",
+    "type": "project",
+    "require": {
+        "workerman/workerman": "^5.1",
+        "workerman/channel": "^1.2"
+    }
+}

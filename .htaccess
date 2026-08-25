@@ -1,0 +1,15 @@
+Options -Indexes
+
+# Block direct access to sensitive dotfiles and environment files.
+<FilesMatch "^(\.env|\.env\..*|\.git|\.gitignore|\.DS_Store)$">
+    Require all denied
+    Deny from all
+</FilesMatch>
+
+# Block direct download of config/JSON payloads except the PWA manifest.
+RewriteEngine On
+RewriteCond %{REQUEST_URI} !^/manifest\.json$
+RewriteRule "\.json$" - [F,L]
+
+# Block hidden files by default, except ACME challenge paths.
+RewriteRule "(^|/)\.(?!well-known/)" - [F,L]

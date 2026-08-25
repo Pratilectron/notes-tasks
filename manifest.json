@@ -1,0 +1,25 @@
+{
+    "name": "Notes & Tasks OS",
+    "short_name": "NotesTasksOS",
+    "description": "An elevated terminal-themed workspace for notes, rich-text markdown documents, tasks, and productivity boards.",
+    "start_url": "./index.html",
+    "display": "standalone",
+    "background_color": "#0a0a0c",
+    "theme_color": "#000000",
+    "orientation": "any",
+    "id": "/index.html",
+    "icons": [
+        {
+            "src": "icon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any"
+        },
+        {
+            "src": "icon-maskable.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "maskable"
+        }
+    ]
+}

@@ -1,0 +1,2174 @@
+<!DOCTYPE html>
+<html lang="en" class="vercel-dark">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Notes & Tasks OS — Elevated</title>
+
+  <!-- Progressive Web App Settings & Registration -->
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then((reg) => {
+            console.log('[Service Worker] Registered successfully', reg.scope);
+            reg.onupdatefound = () => {
+              const installingWorker = reg.installing;
+              installingWorker.onstatechange = () => {
+                if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  console.log('[Service Worker] New update found and active; reloading...');
+                  window.location.reload();
+                }
+              };
+            };
+          })
+          .catch((err) => console.error('[Service Worker] Registration failed:', err));
+
+        // Self-heal pages automatically when updated sw takes controller control
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!refreshing) {
+            refreshing = true;
+            window.location.reload();
+          }
+        });
+      });
+    }
+  </script>
+
+  <!-- CSS Stylesheets -->
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Local Offline Dependencies (Vendor Cache) -->
+  <script src="vendor/phosphor.js"></script>
+  <script src="vendor/tailwind.js"></script>
+
+  <!-- Quill JS & Theme CSS -->
+  <link href="vendor/quill.snow.css" rel="stylesheet" />
+  <script src="vendor/quill.js"></script>
+
+  <!-- Alpine JS Layer (Booted at target runtime) -->
+  <script defer src="vendor/alpine.js"></script>
+  <script src="app.js"></script>
+
+  <!-- Tailored Tailwind configuration targeting theme CSS variables -->
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['var(--font-sans)', 'sans-serif'],
+            mono: ['Fira Code', 'Courier New', 'monospace']
+          },
+          colors: {
+            edge: 'var(--border-color)',
+            edgeHover: 'var(--border-hover)',
+            geist: {
+              foreground: 'var(--text-primary)',
+              background: 'var(--bg-primary)',
+              secondary: 'var(--bg-secondary)',
+              tertiary: 'var(--bg-tertiary)',
+              textSec: 'var(--text-secondary)',
+              mute: 'var(--text-muted)'
+            }
+          }
+        }
+      }
+    }
+  </script>
+</head>
+
+<body
+  class="theme-bg-main theme-text-main antialiased min-h-screen relative overflow-x-hidden selection:bg-neutral-800 selection:text-white">
+
+  <div x-data="notesTasksApp()" x-init="initApp()" @contextmenu="handleGlobalContextMenu($event)"
+    class="flex h-screen overflow-hidden">
+
+    <div x-show="!auth.ready" x-cloak
+      class="fixed inset-0 z-[120] flex items-center justify-center bg-black text-white">
+      <div class="flex flex-col items-center gap-3 px-6 text-center">
+        <i class="ph ph-circle-notch animate-spin text-3xl text-[#39ff14]"></i>
+        <div class="space-y-1">
+          <p class="text-xs font-mono uppercase tracking-[0.3em] text-zinc-400">Booting Secure Shell</p>
+          <p class="text-sm font-semibold theme-text-main">Restoring auth session and workspace state...</p>
+        </div>
+      </div>
+    </div>
+
+    <div x-show="auth.ready && auth.isAuthenticated" x-cloak class="contents">
+
+      <!-- System24 CRT Scanline effect -->
+      <div class="crt-scanline" x-show="currentTheme === 'system24'"></div>
+
+      <!-- GLOBAL TOAST NOTIFICATIONS -->
+      <div class="fixed bottom-6 right-6 z-[160] flex flex-col gap-3 pointer-events-none" id="toast-layer">
+        <template x-for="toast in toasts" :key="toast.id">
+          <div
+            class="animate-slide-up border theme-border theme-bg-card theme-text-main shadow-xl rounded-lg px-5 py-4 flex items-start gap-3 pointer-events-auto min-w-[280px] max-w-sm">
+            <i class="ph-fill ph-check-circle text-accent-color text-xl mt-0.5"
+              :style="'color: ' + (activeWorkspace ? activeWorkspace.color : 'var(--text-primary)')"></i>
+            <div class="flex-1">
+              <h4 class="font-bold text-sm tracking-tight" x-text="toast.title"></h4>
+              <p class="text-xs theme-text-sub mt-0.5 font-sans leading-relaxed" x-text="toast.message"></p>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- MOBILE SIDEBAR OVERLAY -->
+      <div x-show="isMobile && sidebarMobileOpen" @click="sidebarMobileOpen = false"
+        x-transition:enter="transition-opacity ease-out duration-250" x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100" x-transition:leave="transition-opacity ease-in duration-200"
+        x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
+        class="fixed inset-0 bg-black/60 z-45 md:hidden"></div>
+
+      <!-- RESPONSIVE SIDEBAR (WORKSPACES & GENERAL NAV) -->
+      <aside
+        class="border-r theme-border theme-bg-panel flex flex-col justify-between shrink-0 h-full transition-all duration-300 z-50 shadow-2xl md:shadow-none"
+        :class="isMobile ?
+        ('fixed inset-y-0 left-0 w-64 ' + (sidebarMobileOpen ? 'translate-x-0' : '-translate-x-full')) :
+        ('relative translate-x-0 ' + (sidebarOpen ? 'w-64' : 'w-16'))">
+
+        <!-- Top Section -->
+        <div class="flex flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar">
+          <!-- Logo Header -->
+          <div class="h-16 flex items-center px-4 justify-between border-b theme-border shrink-0">
+            <div class="flex items-center gap-3 overflow-hidden">
+              <div class="w-8 h-8 rounded flex items-center justify-center border theme-border shrink-0"
+                :style="'background-color: ' + (activeWorkspace ? activeWorkspace.color + '1a' : 'transparent')">
+                <i class="ph-bold ph-sketch-logo text-lg"
+                  :style="'color: ' + (activeWorkspace ? activeWorkspace.color : 'currentColor')"></i>
+              </div>
+              <span class="font-bold text-sm tracking-widest uppercase truncate font-mono glow-text"
+                x-show="sidebarOpen || isMobile">SYSTEM.OS</span>
+            </div>
+            <!-- Toggle button for desktop -->
+            <button @click="sidebarOpen = !sidebarOpen"
+              class="hidden md:flex p-1 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded text-xs transition duration-200">
+              <i :class="sidebarOpen ? 'ph ph-caret-double-left' : 'ph ph-caret-double-right'" class="text-md"></i>
+            </button>
+
+            <!-- Close button for mobile -->
+            <button @click="sidebarMobileOpen = false"
+              class="md:hidden p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded text-xs transition duration-200">
+              <i class="ph ph-x text-md"></i>
+            </button>
+          </div>
+
+          <!-- Section: Workspaces Title -->
+          <div class="mt-6 px-4 flex items-center justify-between" x-show="sidebarOpen || isMobile">
+            <span
+              class="text-[10px] font-bold tracking-widest text-zinc-400 dark:text-zinc-600 uppercase font-mono">WORKSPACES</span>
+            <button @click="openNewWorkspaceModal()"
+              class="text-xs text-neutral-400 hover:text-neutral-205 transition duration-150">
+              <i class="ph-bold ph-plus-circle text-md"></i>
+            </button>
+          </div>
+
+          <!-- Workspaces List -->
+          <div class="mt-3 px-2 space-y-1">
+            <template x-for="ws in workspaces" :key="ws.id">
+              <div class="flex flex-col group/ws relative mb-1"
+                @contextmenu.prevent.stop="openContextMenu($event, 'workspace', ws.id)">
+                <button @click="selectWorkspace(ws.id); if (isMobile) sidebarMobileOpen = false;"
+                  :class="activeWorkspaceId === ws.id ? 'bg-neutral-100 dark:bg-neutral-900/60 font-medium' : 'hover:bg-neutral-100 dark:hover:bg-neutral-900/30'"
+                  class="flex items-center gap-3 w-full p-2 text-sm text-left transition-all duration-200 theme-radius">
+                  <!-- Icon/Emoji Indicator with dynamic workspace color border -->
+                  <div
+                    class="w-8 h-8 rounded border flex items-center justify-center shrink-0 text-md transition duration-200"
+                    :style="activeWorkspaceId === ws.id ? 'border-color: ' + ws.color + '; box-shadow: 0 0 6px ' + ws.color + '40;' : 'border-color: var(--border-color)'">
+                    <span x-text="ws.icon || '📁'"></span>
+                  </div>
+                  <span class="truncate transition-colors" :class="activeWorkspaceId === ws.id ? '' : 'theme-text-sub'"
+                    x-show="sidebarOpen || isMobile" x-text="ws.name"></span>
+                </button>
+
+                <!-- Edit button triggers on hover inside workspace list -->
+                <button x-show="sidebarOpen || isMobile" @click.stop="openEditWorkspaceModal(ws)"
+                  class="absolute right-2 top-2.5 opacity-0 group-hover/ws:opacity-100 p-1 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded transition duration-150 text-xs theme-text-sub shrink-0"
+                  :class="{'opacity-100': isMobile}">
+                  <i class="ph ph-sliders"></i>
+                </button>
+
+                <!-- Advanced Workspace Sizing & Completion bar -->
+                <div class="mt-1 mb-2 px-11 flex flex-col gap-1 w-full" x-show="sidebarOpen || isMobile">
+                  <div
+                    class="flex justify-between items-center text-[9px] font-mono theme-text-mute uppercase leading-none">
+                    <span x-text="getWorkspaceTaskProgress(ws) + '% complete'"></span>
+                    <span x-text="getWorkspaceActiveTasksCount(ws) + ' active'"></span>
+                  </div>
+                  <div class="w-full bg-neutral-200 dark:bg-neutral-800/40 rounded-full h-1 overflow-hidden">
+                    <div class="h-full rounded-full transition-all duration-300"
+                      :style="'width: ' + getWorkspaceTaskProgress(ws) + '%; background-color: ' + ws.color"></div>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <button @click="openNewWorkspaceModal()"
+              class="flex items-center gap-3 w-full p-2 text-sm text-left hover:bg-neutral-100 dark:hover:bg-neutral-900/30 transition-all duration-200 theme-radius mt-2 border border-dashed theme-border"
+              x-show="sidebarOpen || isMobile">
+              <div class="w-8 h-8 flex items-center justify-center shrink-0 text-xs text-neutral-400">
+                <i class="ph ph-plus"></i>
+              </div>
+              <span class="font-medium text-xs text-neutral-400">Add Workspace</span>
+            </button>
+          </div>
+
+          <!-- Advanced system metrics and local data controller -->
+          <div
+            class="px-4 py-3.5 mt-4 border-t border-b theme-border bg-neutral-50/40 dark:bg-neutral-900/10 flex flex-col gap-2.5"
+            x-show="sidebarOpen || isMobile">
+            <div
+              class="flex items-center justify-between text-[10px] font-bold text-zinc-400 dark:text-zinc-600 uppercase font-mono tracking-widest">
+              <span>DIAGNOSTICS</span>
+              <span class="flex h-1.5 w-1.5 relative">
+                <span
+                  class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+              </span>
+            </div>
+            <div class="space-y-1.5 text-[9px] font-mono theme-text-mute">
+              <div class="flex justify-between">
+                <span>STORE SYNC:</span>
+                <span class="text-zinc-500 dark:text-[#39ff14] font-bold uppercase">SECURE_OK</span>
+              </div>
+              <div class="flex justify-between">
+                <span>VOLATILITY:</span>
+                <span class="theme-text-main font-semibold" x-text="getStorageSize()"></span>
+              </div>
+              <div class="flex justify-between">
+                <span>LOG NODES:</span>
+                <span class="theme-text-main font-semibold" x-text="notes.length + ' docs'"></span>
+              </div>
+              <div class="flex justify-between">
+                <span>ACTION METRICS:</span>
+                <span class="theme-text-main font-semibold" x-text="tasks.length + ' cells'"></span>
+              </div>
+            </div>
+
+            <div class="border-t theme-border pt-2.5 mt-1 flex flex-col gap-2">
+              <span
+                class="text-[9px] font-bold text-zinc-400 dark:text-zinc-650 uppercase font-mono tracking-wider">DATABASE
+                CAPTURES</span>
+              <div class="flex gap-1.5 font-mono">
+                <button @click="backupFullDatabase()"
+                  class="flex-1 py-1 hover:bg-neutral-200 dark:hover:bg-neutral-800 border theme-border font-mono rounded text-[8px] uppercase font-bold tracking-tight text-center duration-150">
+                  <i class="ph ph-database text-[10px] mr-0.5"></i> Backup
+                </button>
+                <label
+                  class="flex-1 py-1 hover:bg-neutral-200 dark:hover:bg-neutral-800 border theme-border font-mono rounded text-[8px] uppercase font-bold tracking-tight text-center cursor-pointer duration-150">
+                  <i class="ph ph-upload text-[10px] mr-1"></i>Restore
+                  <input type="file" accept=".json" @change="restoreFullDatabase($event)" class="hidden" />
+                </label>
+              </div>
+              <button
+                @click="showCleanupModal = true; cleanupOptions.local = true; cleanupOptions.remote = auth.isAuthenticated;"
+                class="w-full py-1 hover:bg-red-500/10 hover:text-red-500 border border-red-500/20 hover:border-red-500/50 font-mono rounded text-[8px] uppercase font-bold tracking-tight text-center transition duration-150">
+                <i class="ph ph-trash text-[10px] mr-1"></i> System Cleanup
+              </button>
+              <button @click="openOnboarding('manual')"
+                class="w-full py-1 hover:bg-emerald-500/10 hover:text-emerald-400 border border-emerald-500/20 hover:border-emerald-500/50 font-mono rounded text-[8px] uppercase font-bold tracking-tight text-center transition duration-150">
+                <i class="ph ph-flask text-[10px] mr-1"></i> Sample Data Wizard
+              </button>
+              <button @click="openAccountManager('profile')" x-show="auth.isAuthenticated"
+                class="w-full py-1 hover:bg-blue-500/10 hover:text-blue-300 border border-blue-500/20 hover:border-blue-500/50 font-mono rounded text-[8px] uppercase font-bold tracking-tight text-center transition duration-150">
+                <i class="ph ph-user-circle text-[10px] mr-1"></i> Account Center
+              </button>
+              <div class="grid grid-cols-2 gap-1.5" x-show="auth.isAuthenticated">
+                <button @click="forgetThisDevice()"
+                  class="py-1 hover:bg-amber-500/10 hover:text-amber-400 border border-amber-500/20 hover:border-amber-500/50 font-mono rounded text-[8px] uppercase font-bold tracking-tight text-center transition duration-150">
+                  <i class="ph ph-device-mobile text-[10px] mr-1"></i>Forget Device
+                </button>
+                <button @click="logoutAllTrustedDevices()"
+                  class="py-1 hover:bg-red-500/10 hover:text-red-400 border border-red-500/20 hover:border-red-500/50 font-mono rounded text-[8px] uppercase font-bold tracking-tight text-center transition duration-150">
+                  <i class="ph ph-shield-slash text-[10px] mr-1"></i>Revoke All
+                </button>
+              </div>
+
+              <div x-show="isSuperAdmin() && (sidebarOpen || isMobile)"
+                class="mt-2 border theme-border rounded-lg bg-emerald-500/5 p-2.5 space-y-2">
+                <button @click="superadminSidebarOpen = !superadminSidebarOpen"
+                  class="w-full flex items-center justify-between text-[9px] font-bold tracking-widest text-emerald-300 uppercase font-mono">
+                  <span>SUPERADMIN</span>
+                  <i class="ph" :class="superadminSidebarOpen ? 'ph-caret-up' : 'ph-caret-down'"></i>
+                </button>
+
+                <div x-show="superadminSidebarOpen" class="space-y-1.5 text-[9px] font-mono theme-text-mute">
+                  <div class="flex items-center justify-between gap-2">
+                    <span>DRIVER</span>
+                    <span class="text-emerald-200 font-semibold uppercase"
+                      x-text="storageConfigStatus.driver || 'json'"></span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span>HOST</span>
+                    <span class="theme-text-main" x-text="storageConfigStatus.mysql?.host || '127.0.0.1'"></span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span>PORT</span>
+                    <span class="theme-text-main" x-text="storageConfigStatus.mysql?.port || 3306"></span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span>DB</span>
+                    <span class="theme-text-main truncate" x-text="storageConfigStatus.mysql?.database || '—'"></span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span>USER</span>
+                    <span class="theme-text-main truncate" x-text="storageConfigStatus.mysql?.username || '—'"></span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span>CHARSET</span>
+                    <span class="theme-text-main" x-text="storageConfigStatus.mysql?.charset || 'utf8mb4'"></span>
+                  </div>
+
+                  <div class="border-t theme-border pt-2 mt-1 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span>PAGE LOAD</span>
+                      <span class="text-emerald-200 font-semibold" x-text="performanceMetrics.loadMs + ' ms'"></span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span>HEAP</span>
+                      <span class="theme-text-main"
+                        x-text="performanceMetrics.memoryMB ? performanceMetrics.memoryMB + ' MB' : 'n/a'"></span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span>DOM NODES</span>
+                      <span class="theme-text-main" x-text="performanceMetrics.domNodes"></span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span>RESOURCES</span>
+                      <span class="theme-text-main" x-text="performanceMetrics.resourceCount"></span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span>LAST SAMPLE</span>
+                      <span class="theme-text-main" x-text="performanceMetrics.lastUpdated"></span>
+                    </div>
+                  </div>
+
+                  <div class="flex gap-1.5 pt-1">
+                    <button @click="measurePerformanceSnapshot(); loadStorageStatus()"
+                      class="flex-1 rounded border border-emerald-500/30 hover:bg-emerald-500/10 py-1 text-[8px] uppercase font-semibold">Refresh</button>
+                    <button @click="openAccountManager('superadmin')"
+                      class="flex-1 rounded border theme-border hover:bg-neutral-900/30 py-1 text-[8px] uppercase font-semibold">Manage</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Bottom Layout Controls -->
+        <div class="p-3 border-t theme-border flex flex-col gap-3">
+          <!-- Theme Switchers -->
+          <div class="flex flex-col gap-1.5" x-show="sidebarOpen || isMobile">
+            <span
+              class="text-[10px] font-bold tracking-widest text-zinc-400 dark:text-zinc-600 uppercase font-mono px-1">THEME
+              CONFIG</span>
+            <div class="flex items-center theme-bg-card border theme-border p-1 theme-radius justify-between">
+              <button @click="currentTheme = 'vercel-light'"
+                :class="currentTheme === 'vercel-light' ? 'bg-white text-black shadow-sm font-semibold' : 'text-neutral-500 hover:text-neutral-300'"
+                class="flex-1 py-1.5 px-1 text-center font-mono rounded text-[10px] uppercase transition duration-150">
+                Light
+              </button>
+              <button @click="currentTheme = 'vercel-dark'"
+                :class="currentTheme === 'vercel-dark' ? 'bg-neutral-800 text-white font-semibold' : 'text-neutral-400 hover:text-neutral-200'"
+                class="flex-1 py-1.5 px-1 text-center font-mono rounded text-[10px] uppercase transition duration-150">
+                Dark
+              </button>
+              <button @click="currentTheme = 'system24'"
+                :class="currentTheme === 'system24' ? 'bg-emerald-950 text-[#39ff14] border border-[#39ff14] font-semibold' : 'text-neutral-400 hover:text-[#39ff14]/80'"
+                class="flex-1 py-1.5 px-1 text-center font-mono rounded text-[10px] uppercase transition duration-150">
+                Sys24
+              </button>
+            </div>
+
+            <!-- System24 Dynamic Color Customizer Widget -->
+            <div class="p-2 border border-dashed theme-border theme-bg-card theme-radius flex flex-col gap-2 mt-2"
+              x-show="currentTheme === 'system24'">
+              <span class="text-[9px] font-bold tracking-widest text-emerald-400 uppercase font-mono">PHOSPHOR
+                DESIGNS</span>
+
+              <!-- Presets grid -->
+              <div class="grid grid-cols-2 gap-1 text-[8px] font-mono">
+                <button @click="applyPresetSys24('matrix')"
+                  class="preset-badge bg-black text-[#39ff14] border border-[#39ff14]/30 py-0.5 rounded text-center">Matrix</button>
+                <button @click="applyPresetSys24('amber')"
+                  class="preset-badge bg-black text-[#ffb000] border border-[#ffb000]/30 py-0.5 rounded text-center">Amber</button>
+                <button @click="applyPresetSys24('vaporwave')"
+                  class="preset-badge bg-black text-[#ff007f] border border-[#ff007f]/30 py-0.5 rounded text-center">Vapor</button>
+                <button @click="applyPresetSys24('cyberpunk')"
+                  class="preset-badge bg-black text-[#ffff00] border border-[#ffff00]/30 py-0.5 rounded text-center">Neon</button>
+                <button @click="applyPresetSys24('laser-blue')"
+                  class="preset-badge bg-black text-[#00f0ff] border border-[#00f0ff]/30 py-0.5 rounded text-center col-span-2">Laser
+                  Blue</button>
+              </div>
+
+              <!-- Color pickers -->
+              <div class="flex items-center justify-between mt-1 text-[9px] font-mono">
+                <span>Hex 1:</span>
+                <input type="color" x-model="system24Config.color1"
+                  class="w-5 h-5 rounded cursor-pointer border theme-border bg-transparent shrink-0" />
+              </div>
+              <div class="flex items-center justify-between text-[9px] font-mono" x-show="system24Config.isGradient">
+                <span>Hex 2:</span>
+                <input type="color" x-model="system24Config.color2"
+                  class="w-5 h-5 rounded cursor-pointer border theme-border bg-transparent shrink-0" />
+              </div>
+
+              <label class="flex items-center gap-1.5 text-[9px] font-mono cursor-pointer mt-0.5">
+                <input type="checkbox" x-model="system24Config.isGradient"
+                  class="rounded bg-black border-[#39ff14] text-[#39ff14] focus:ring-0 w-3 h-3" />
+                <span>Enable Gradient</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Quick Presets and Bundles importer inside sidebar -->
+          <div class="flex flex-col gap-1 px-1 border-t theme-border pt-2.5" x-show="sidebarOpen || isMobile">
+            <div
+              class="flex items-center justify-between text-[9px] font-bold tracking-widest text-zinc-400 dark:text-zinc-600 uppercase font-mono">
+              <span>PRESETS</span>
+              <label
+                class="hover:text-white transition duration-150 cursor-pointer flex items-center gap-1 text-[8px] tracking-tight">
+                <i class="ph ph-upload text-[10px]"></i> IMPORT
+                <input type="file" accept=".json" @change="handleJSONImport($event)" class="hidden" />
+              </label>
+            </div>
+            <div class="space-y-1 mt-1.5">
+              <template x-for="p in workspaceTemplates" :key="p.name">
+                <button @click="importTemplateWorkspace(p); if (isMobile) sidebarMobileOpen = false;"
+                  class="w-full text-left p-1.5 rounded theme-bg-card border theme-border hover:border-neutral-500 text-[10px] flex items-center gap-2 truncate transition duration-150">
+                  <span class="text-xs" x-text="p.icon"></span>
+                  <span class="truncate font-mono theme-text-sub" x-text="p.name"></span>
+                </button>
+              </template>
+            </div>
+            <div class="mt-2 border-t theme-border pt-2 space-y-1.5">
+              <p class="text-[9px] font-mono theme-text-mute leading-relaxed">Need import format examples? Download a
+                template JSON and edit values before importing.</p>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button @click="downloadImportTemplate('workspace')"
+                  class="text-[9px] py-1 border theme-border rounded hover:bg-neutral-900/30 font-mono transition">Full
+                  Template</button>
+                <button @click="downloadImportTemplate('minimal')"
+                  class="text-[9px] py-1 border theme-border rounded hover:bg-neutral-900/30 font-mono transition">Minimal
+                  Template</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sidebar Collapse toggle at very bottom -->
+          <button @click="isMobile ? sidebarMobileOpen = false : sidebarOpen = !sidebarOpen"
+            class="flex items-center gap-3 w-full p-2 text-sm rounded hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-colors">
+            <div class="w-8 h-8 flex items-center justify-center shrink-0">
+              <i class="ph ph-sidebar text-md"></i>
+            </div>
+            <span class="text-xs theme-text-mute font-mono uppercase font-bold"
+              x-show="sidebarOpen || isMobile">Collapse</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- MAIN CORE PANEL -->
+      <main class="flex-1 flex flex-col h-full overflow-hidden theme-bg-main">
+
+        <!-- SUB HEADER GRID -->
+        <header
+          class="h-16 border-b theme-border flex items-center justify-between px-3 sm:px-6 shrink-0 relative z-30 font-sans">
+          <!-- Left: Workspace Banner -->
+          <div class="flex items-center gap-1.5 sm:gap-3 overflow-hidden">
+            <!-- Mobile Menu Burger icon -->
+            <button @click="sidebarMobileOpen = !sidebarMobileOpen"
+              class="md:hidden p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded transition duration-200 shrink-0 text-neutral-400">
+              <i class="ph ph-list text-md"></i>
+            </button>
+
+            <span class="text-xl sm:text-2xl shrink-0" x-text="activeWorkspace ? activeWorkspace.icon : '💼'"></span>
+            <div class="flex flex-col leading-none overflow-hidden max-w-[80px] xs:max-w-[130px] sm:max-w-xs">
+              <h2 class="text-xs sm:text-sm md:text-base font-bold tracking-tight truncate glow-text"
+                x-text="activeWorkspace ? activeWorkspace.name : 'No Workspace Loaded'"></h2>
+              <span class="text-[9px] sm:text-[10px] font-mono tracking-widest text-[#39ff14] mt-0.5"
+                x-show="currentTheme==='system24'" x-text="'WSID: ' + activeWorkspaceId"></span>
+            </div>
+            <!-- Urgent badges counter -->
+            <template x-if="getUrgentTasksCount() > 0">
+              <span
+                class="hidden sm:inline-block bg-red-500/10 border border-red-500/20 text-red-500 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full font-mono uppercase tracking-widest animate-pulse"
+                x-text="getUrgentTasksCount() + ' Urgent'"></span>
+            </template>
+          </div>
+
+          <!-- Search engine centered with Global Multi-Workspace Lookup menu -->
+          <div class="flex-1 max-w-[110px] xs:max-w-[200px] sm:max-w-sm mx-1 sm:mx-4 relative block"
+            x-data="{ showDropdown: false }" @click.away="showDropdown = false" @focusin="showDropdown = true">
+            <i
+              class="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 theme-text-mute text-xs text-neutral-500"></i>
+            <input type="text" x-model="searchQuery" placeholder="Search index..."
+              class="w-full theme-bg-panel border theme-border rounded py-1 pl-8 sm:pl-10 pr-2 sm:pr-4 text-[11px] sm:text-xs theme-text-main placeholder-neutral-500 hover:border-neutral-700 focus:border-neutral-500 focus:outline-none transition duration-150 font-mono" />
+
+            <!-- GLOBAL MULTI-WORKSPACE DROPDOWN RESULTS -->
+            <div x-show="showDropdown && searchQuery.trim().length > 0" style="display: none;"
+              class="absolute left-0 right-0 top-full mt-1.5 bg-geist-secondary/95 border theme-border theme-radius shadow-2xl z-50 p-2 max-h-96 overflow-y-auto font-mono text-[11px] text-left custom-scroll flex flex-col gap-2">
+
+              <div
+                class="px-2.5 py-1 text-[9px] font-bold text-neutral-400 uppercase tracking-widest border-b theme-border flex items-center justify-between">
+                <span>GLOBAL INDEX MATCHES</span>
+                <span class="text-neutral-500 text-[8px] animate-pulse">LIVE REACTION</span>
+              </div>
+
+              <!-- WORKSPACE MATCHES -->
+              <template x-if="getGlobalSearchResults().workspaces.length > 0">
+                <div class="flex flex-col gap-1">
+                  <div
+                    class="px-2.5 py-0.5 text-[8px] font-extrabold text-blue-400 uppercase bg-blue-500/15 rounded w-fit">
+                    Workspaces</div>
+                  <template x-for="ws in getGlobalSearchResults().workspaces" :key="ws.id">
+                    <div @click="jumpToSearchResult('workspace', ws); showDropdown = false"
+                      class="px-2.5 py-1.5 hover:bg-neutral-800 rounded transition cursor-pointer flex items-center justify-between group">
+                      <div class="flex items-center gap-2 truncate">
+                        <span x-text="ws.icon"></span>
+                        <span class="font-bold theme-text-main group-hover:text-blue-400 transition truncate"
+                          x-text="ws.name"></span>
+                      </div>
+                      <span class="text-[8px] opacity-40 group-hover:opacity-80 transition flex items-center gap-1">GO
+                        <i class="ph ph-arrow-right"></i></span>
+                    </div>
+                  </template>
+                </div>
+              </template>
+
+              <!-- TASK MATCHES -->
+              <template x-if="getGlobalSearchResults().tasks.length > 0">
+                <div class="flex flex-col gap-1">
+                  <div
+                    class="px-2.5 py-0.5 text-[8px] font-extrabold text-[#39ff14] uppercase bg-[#39ff14]/15 rounded w-fit col-span-1">
+                    Tasks</div>
+                  <template x-for="task in getGlobalSearchResults().tasks" :key="task.id">
+                    <div @click="jumpToSearchResult('task', task); showDropdown = false"
+                      class="px-2.5 py-1.5 hover:bg-neutral-800 rounded transition cursor-pointer flex flex-col gap-1 group">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold theme-text-main group-hover:text-[#39ff14] transition truncate flex-1"
+                          x-text="task.title"></span>
+
+                        <!-- Workspace tag -->
+                        <div
+                          class="flex items-center gap-1 border border-neutral-700/60 theme-bg-card rounded px-1.5 py-0.5 shrink-0 text-[8px]">
+                          <span x-text="workspaces.find(w => w.id === task.workspaceId)?.icon || '💼'"></span>
+                          <span class="max-w-[70px] truncate"
+                            x-text="workspaces.find(w => w.id === task.workspaceId)?.name"></span>
+                        </div>
+                      </div>
+
+                      <!-- Priority gauge and status -->
+                      <div class="flex items-center justify-between text-[9px] theme-text-mute">
+                        <div class="flex items-center gap-1.5">
+                          <span class="uppercase tracking-widest font-extrabold text-[8px]"
+                            :class="task.done ? 'text-green-500' : 'text-zinc-500'"
+                            x-text="task.done ? 'COMPLETED' : 'PENDING'"></span>
+                          <span>•</span>
+                          <span class="uppercase text-[8px]" x-text="'PRIORITY: ' + task.priority"></span>
+                        </div>
+                        <span class="text-[8px] opacity-40 group-hover:opacity-80 transition">LAUNCH <i
+                            class="ph ph-arrow-right"></i></span>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </template>
+
+              <!-- DOCUMENT MATCHES -->
+              <template x-if="getGlobalSearchResults().notes.length > 0">
+                <div class="flex flex-col gap-1">
+                  <div
+                    class="px-2.5 py-0.5 text-[8px] font-extrabold text-purple-400 uppercase bg-purple-500/15 rounded w-fit">
+                    Documents</div>
+                  <template x-for="note in getGlobalSearchResults().notes" :key="note.id">
+                    <div @click="jumpToSearchResult('note', note); showDropdown = false"
+                      class="px-2.5 py-1.5 hover:bg-neutral-800 rounded transition cursor-pointer flex flex-col gap-1 group">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1 truncate flex-1">
+                          <i class="ph ph-file-text text-neutral-500 group-hover:text-purple-400"></i>
+                          <span class="font-bold theme-text-main group-hover:text-purple-400 transition truncate"
+                            x-text="note.title || 'Untitled Document'"></span>
+                        </div>
+
+                        <!-- Workspace tag -->
+                        <div
+                          class="flex items-center gap-1 border border-neutral-700/60 theme-bg-card rounded px-1.5 py-0.5 shrink-0 text-[8px]">
+                          <span x-text="workspaces.find(w => w.id === note.workspaceId)?.icon || '💼'"></span>
+                          <span class="max-w-[70px] truncate"
+                            x-text="workspaces.find(w => w.id === note.workspaceId)?.name"></span>
+                        </div>
+                      </div>
+
+                      <span class="text-[9px] theme-text-mute line-clamp-1 truncate font-sans"
+                        x-text="note.content ? note.content.replace(/<[^>]*>/g, '').slice(0, 80) : 'Write notes...'"></span>
+                    </div>
+                  </template>
+                </div>
+              </template>
+
+              <!-- EMPTY STATE -->
+              <template
+                x-if="getGlobalSearchResults().workspaces.length === 0 && getGlobalSearchResults().tasks.length === 0 && getGlobalSearchResults().notes.length === 0">
+                <div class="text-center py-4 text-neutral-500">
+                  <p>No master directory records match search index.</p>
+                </div>
+              </template>
+
+            </div>
+          </div>
+
+          <!-- Right: Mobile switcher + actions panel -->
+          <div class="flex items-center gap-1 sm:gap-3">
+            <!-- View Mode Switcher (visible on mobile only) -->
+            <div
+              class="flex md:hidden items-center border theme-border bg-neutral-100/50 dark:bg-neutral-900/40 p-0.5 rounded-lg select-none shrink-0"
+              :style="currentTheme === 'system24' ? 'border-color: var(--border-color)' : ''">
+              <button @click="viewMode = 'board'"
+                :style="viewMode === 'board' && currentTheme === 'system24' ? 'background-color: var(--text-primary); color: #000;' : ''"
+                :class="viewMode === 'board' ? 'bg-white dark:bg-neutral-800 text-black dark:text-white font-bold shadow-xs' : 'text-neutral-500 hover:text-neutral-300'"
+                class="px-2 py-1 text-[10px] uppercase font-mono rounded transition duration-150 flex items-center gap-1 leading-none select-none font-sans">
+                <i class="ph ph-columns text-xs"></i><span class="hidden xs:inline">Board</span>
+              </button>
+              <button @click="viewMode = 'notes'"
+                :style="viewMode === 'notes' && currentTheme === 'system24' ? 'background-color: var(--text-primary); color: #000;' : ''"
+                :class="viewMode === 'notes' ? 'bg-white dark:bg-neutral-800 text-black dark:text-white font-bold shadow-xs' : 'text-neutral-500 hover:text-neutral-300'"
+                class="px-2 py-1 text-[10px] uppercase font-mono rounded transition duration-150 flex items-center gap-1 leading-none select-none font-sans">
+                <i class="ph ph-notebook text-xs"></i><span class="hidden xs:inline">Notes</span>
+              </button>
+            </div>
+
+            <!-- Quick Add Status Column Button -->
+            <button @click="toggleAddGroupInline()" x-show="!isMobile || viewMode === 'board'"
+              class="text-[10px] sm:text-xs border theme-border hover:bg-neutral-100 dark:hover:bg-neutral-900 bg-transparent px-2 sm:px-3 py-1 sm:py-1.5 theme-radius font-mono font-semibold transition leading-none select-none shrink-0">
+              <i class="ph-bold ph-columns text-[10px] sm:text-xs"></i> <span class="hidden sm:inline">+ Column</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- DYNAMIC COLUMN CREATION BAR (Toggleable) -->
+        <div x-show="showAddGroupInline" x-transition:enter="transition ease-out duration-200"
+          x-transition:enter-start="opacity-0 -translate-y-2" x-transition:enter-end="opacity-100 translate-y-0"
+          class="border-b theme-border theme-bg-panel p-4 flex flex-wrap gap-4 items-center justify-between z-20">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold font-mono tracking-widest text-neutral-400">APPEND NEW PIPELINE
+              BUCKET:</span>
+          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <input type="text" x-model="newGroupName" @keydown.enter="addGroup()"
+              placeholder="Sprint, Review, Staging, QA..."
+              class="theme-bg-main border theme-border px-3 py-1.5 text-xs theme-radius theme-text-main outline-none focus:border-neutral-500 w-full sm:w-48 font-mono" />
+            <button @click="addGroup()"
+              class="bg-neutral-900 dark:bg-white text-white dark:text-black hover:opacity-90 px-4 py-1.5 text-xs theme-radius font-bold transition">
+              Add
+            </button>
+            <button @click="showAddGroupInline = false"
+              class="text-xs theme-text-sub hover:underline px-2">Cancel</button>
+          </div>
+        </div>
+
+        <!-- SMART DYNAMIC ASSISTANCE RECS -->
+        <div x-show="smartSuggestions.length > 0"
+          class="px-6 py-2.5 border-b theme-border bg-geist-secondary/95 flex items-center gap-3 shrink-0 overflow-x-auto no-scrollbar z-20">
+          <div class="flex items-center gap-2 shrink-0 border-r theme-border pr-3">
+            <i class="ph-duotone ph-sparkle text-amber-500 animate-pulse text-base"></i>
+            <span class="text-[10px] font-bold font-mono tracking-wider text-neutral-400 uppercase">SMART
+              SUGGESTIONS:</span>
+          </div>
+          <div class="flex items-center gap-6 overflow-x-auto no-scrollbar">
+            <template x-for="sug in smartSuggestions" :key="sug.id">
+              <div class="flex items-center gap-2 shrink-0 text-xs transition duration-150">
+                <span x-text="sug.icon"></span>
+                <span class="font-bold text-[11px] theme-text-main" x-text="sug.title"></span>
+                <span class="theme-text-sub text-[10px]" x-text="sug.description"></span>
+                <button @click="sug.execute()"
+                  class="px-2 py-0.5 bg-neutral-900 dark:bg-zinc-800 dark:hover:bg-zinc-700 hover:bg-neutral-800 text-white font-mono text-[9px] rounded uppercase transition select-none tracking-wider ml-1"
+                  x-text="sug.actionText"></button>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- MAIN SPLIT WORKSPACE INTERFACE -->
+        <div class="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+
+          <div x-show="!hasAnyWorkspace()" x-cloak
+            class="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-4">
+            <div class="w-full max-w-md theme-bg-card border theme-border rounded-xl p-6 text-center shadow-2xl">
+              <div class="w-14 h-14 rounded-xl border theme-border mx-auto flex items-center justify-center mb-3">
+                <i class="ph ph-folder-open text-2xl text-amber-400"></i>
+              </div>
+              <h3 class="text-sm font-bold font-mono uppercase tracking-widest">Workspace Required</h3>
+              <p class="text-xs theme-text-sub mt-2 leading-relaxed">Create your first workspace to unlock tasks, notes,
+                context menu actions, and editor interactions.</p>
+              <button @click="openNewWorkspaceModal()"
+                class="mt-4 px-4 py-2 bg-white text-black hover:opacity-90 rounded font-mono text-xs font-bold uppercase tracking-wider transition">Create
+                Workspace</button>
+            </div>
+          </div>
+
+          <!-- SIDE DRAWER / TASK AREA -->
+          <div x-show="!isMobile || viewMode === 'board'" x-transition:enter="transition-all ease-out duration-200"
+            x-transition:enter-start="opacity-0 scale-98" x-transition:enter-end="opacity-100 scale-100"
+            class="flex-1 flex flex-col border-r theme-border overflow-hidden">
+
+            <!-- Task Columns Container -->
+            <div class="flex-1 overflow-x-auto overflow-y-hidden custom-scroll flex p-6 gap-6 items-start h-full">
+
+              <template x-for="group in (activeWorkspace ? activeWorkspace.groups : [])" :key="group.id">
+                <div
+                  class="w-80 border theme-border theme-bg-panel flex flex-col h-full rounded-lg shrink-0 overflow-hidden glow-border">
+
+                  <!-- Group Title Bar -->
+                  <div @contextmenu.prevent.stop="openContextMenu($event, 'group', group.id)"
+                    class="h-12 border-b theme-border flex items-center justify-between px-4 shrink-0 bg-geist-secondary/50">
+                    <div class="flex items-center gap-2 overflow-hidden w-full mr-2">
+                      <span class="w-2.5 h-2.5 rounded-full shrink-0"
+                        :style="'background-color: ' + (activeWorkspace ? activeWorkspace.color : '#0070f3')"></span>
+                      <input type="text" :value="group.name" @change="updateGroupTitle(group.id, $event.target.value)"
+                        class="bg-transparent border-none text-xs font-bold theme-text-main outline-none focus:bg-neutral-200 dark:focus:bg-neutral-800 px-1 py-0.5 rounded tracking-wide truncate w-full" />
+                    </div>
+
+                    <div class="flex items-center gap-1 shrink-0">
+                      <span class="text-[10px] font-mono theme-text-mute px-2 py-0.5 rounded-full border theme-border"
+                        x-text="getTasksByGroup(group.id).length"></span>
+                      <button @click="deleteGroup(group.id)"
+                        class="text-neutral-400 hover:text-red-500 rounded p-1 text-xs transition-colors shrink-0"
+                        title="Delete column">
+                        <i class="ph ph-trash"></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Inline New Task Form block -->
+                  <div class="p-3 border-b theme-border bg-geist-background/20 shrink-0">
+                    <div class="flex items-center gap-2">
+                      <input type="text" x-model="newTaskTitle[group.id]" @keydown.enter="addTask(group.id)"
+                        placeholder="+ New task... (Enter)"
+                        class="flex-1 bg-transparent px-2.5 py-1.5 text-xs theme-text-main outline-none placeholder-zinc-400 dark:placeholder-zinc-600 font-sans" />
+
+                      <button @click="addTask(group.id)"
+                        class="text-neutral-400 hover:text-neutral-200 p-1.5 rounded text-xs shrink-0">
+                        <i class="ph-bold ph-arrow-circle-right"></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Tasks Scroll panel -->
+                  <div class="flex-1 overflow-y-auto p-3 space-y-2.5 custom-scroll transition-all duration-200"
+                    @dragover.prevent="handleDragOver($event, group.id)"
+                    @dragleave="handleDragLeaveGroup($event, group.id)" @drop="handleDrop($event, group.id)"
+                    :class="draggedOverGroupId === group.id ? 'bg-geist-secondary/35 ring-2 ring-dashed ring-neutral-400 dark:ring-neutral-700/60' : ''">
+
+                    <!-- Linked Column Documents / Notes -->
+                    <template x-for="note in getNotesByGroup(group.id)" :key="note.id">
+                      <div @click="selectNote(note.id)"
+                        @contextmenu.prevent.stop="openContextMenu($event, 'note', note.id)"
+                        class="p-2.5 border border-dashed theme-border bg-geist-tertiary/30 hover:border-neutral-500 rounded cursor-pointer relative group flex flex-col justify-between mb-2 note-list-card transition duration-150">
+                        <div class="flex items-center gap-2">
+                          <i class="ph-bold ph-notebook text-amber-550 dark:text-amber-500 shrink-0 text-xs"></i>
+                          <span class="text-[10px] font-bold theme-text-main truncate"
+                            x-text="note.title || 'Untitled Documentation'"></span>
+                          <i
+                            class="ph ph-arrow-square-out text-[9px] opacity-0 group-hover:opacity-100 transition-opacity theme-text-mute ml-auto"></i>
+                        </div>
+                        <div class="text-[9px] theme-text-mute mt-1 line-clamp-1 truncate"
+                          x-text="note.content ? note.content.replace(/<[^>]*>/g, '').slice(0, 60) : 'Workspace logs...'">
+                        </div>
+                      </div>
+                    </template>
+
+                    <template x-for="task in getTasksByGroup(group.id)" :key="task.id">
+                      <div :id="'task-card-' + task.id" draggable="true" @dragstart="handleDragStart($event, task.id)"
+                        @dragend="handleDragEnd($event)" @dragover="handleDragOver($event, group.id, task.id)"
+                        @dragleave="if (draggedOverTaskId === task.id) draggedOverTaskId = null"
+                        @contextmenu.prevent.stop="openContextMenu($event, 'task', task.id, group.id)" :class="{
+                        'border-t-2 border-t-blue-500 pt-4 scale-95': draggedOverTaskId === task.id && draggedOverTaskPosition === 'above' && draggedTaskId !== task.id,
+                        'border-b-2 border-b-blue-500 pb-4 scale-95': draggedOverTaskId === task.id && draggedOverTaskPosition === 'below' && draggedTaskId !== task.id,
+                        'opacity-30 scale-95 border-dashed border-zinc-400': draggedTaskId === task.id
+                      }"
+                        class="p-3.5 border theme-border theme-bg-card hover:border-neutral-500 dark:hover:border-neutral-700 transition-all duration-150 rounded cursor-grab active:cursor-grabbing relative group flex flex-col justify-between interactive-card">
+                        <div class="flex items-start gap-3">
+                          <!-- Checkbox Button -->
+                          <button @click.stop="toggleTaskDone(task)"
+                            class="mt-0.5 w-4 h-4 rounded border theme-border flex items-center justify-center shrink-0 transition-all duration-150"
+                            :class="task.done ? 'bg-neutral-900 border-neutral-900 dark:bg-white dark:border-white' : 'hover:border-neutral-500'">
+                            <i class="ph-bold ph-check text-[10px] text-white dark:text-black" x-show="task.done"></i>
+                          </button>
+
+                          <div class="flex-1 min-w-0" @click="editingTaskId = task.id">
+                            <h4
+                              class="text-xs font-semibold theme-text-main leading-snug tracking-tight truncate break-words group-hover:underline"
+                              :class="{ 'line-through opacity-40': task.done }" x-text="task.title"></h4>
+                          </div>
+                        </div>
+
+                        <div class="mt-3.5 flex items-center justify-between" @click="editingTaskId = task.id">
+                          <div class="flex items-center gap-2 overflow-hidden mr-1">
+                            <!-- Priority Tag -->
+                            <span
+                              class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded border text-[9px]"
+                              :class="getPriorityColor(task.priority)" x-text="task.priority"></span>
+
+                            <!-- Due Date badge -->
+                            <template x-if="task.dueDate">
+                              <span class="text-[9px] font-mono flex items-center gap-1 px-1.5 py-0.5 rounded border"
+                                :class="isOverdue(task.dueDate) ? 'text-red-500 border-red-500/20 bg-red-500/10' : 'theme-text-mute theme-border theme-bg-card'">
+                                <i class="ph ph-calendar"></i>
+                                <span x-text="formatShortDate(task.dueDate)"></span>
+                              </span>
+                            </template>
+
+                            <!-- Notes indication icon if exists -->
+                            <template
+                              x-if="task.description && task.description.replace(/<[^>]*>/g, '').trim().length > 0">
+                              <i class="ph ph-text-align-left theme-text-mute text-xs"
+                                title="Has description notes"></i>
+                            </template>
+                          </div>
+
+                          <!-- Delete Task button -->
+                          <button @click.stop="deleteTask(task.id)"
+                            class="opacity-0 group-hover:opacity-100 p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-400 hover:text-red-500 rounded transition duration-150 text-xs shrink-0"
+                            title="Purge Task">
+                            <i class="ph ph-trash"></i>
+                          </button>
+                        </div>
+                      </div>
+                    </template>
+
+                    <!-- Empty state inside group column -->
+                    <template x-if="getTasksByGroup(group.id).length === 0">
+                      <div
+                        class="flex flex-col items-center justify-center p-8 border border-dashed theme-border theme-radius rounded text-center opacity-60">
+                        <i class="ph-bold ph-sparkle text-lg mb-1"></i>
+                        <span class="text-[10px] font-mono">No tasks</span>
+                      </div>
+                    </template>
+                  </div>
+
+                </div>
+              </template>
+
+              <!-- Column Creation panel always at right of grid -->
+              <div @click="showAddGroupInline = true"
+                class="w-80 h-36 border border-dashed theme-border theme-bg-panel hover:bg-neutral-100 dark:hover:bg-neutral-900/40 rounded-lg shrink-0 flex flex-col items-center justify-center p-6 text-center cursor-pointer transition select-none group">
+                <i class="ph ph-columns text-2xl theme-text-mute group-hover:scale-110 transition duration-200"></i>
+                <span class="text-xs font-mono font-bold mt-2 theme-text-sub">Add Status Group</span>
+                <p class="text-[10px] theme-text-mute mt-1">Configure workspace columns & status flows</p>
+              </div>
+
+            </div>
+          </div>
+
+          <!-- PANE DRAG RESIZER -->
+          <div
+            class="hidden md:block w-1.5 hover:w-2 active:w-2 bg-neutral-200/50 hover:bg-neutral-400 dark:bg-neutral-800/40 dark:hover:bg-neutral-600 transition-all cursor-col-resize shrink-0 h-full select-none"
+            :class="{ 'bg-accent-color': isResizing }" @mousedown="startResize($event)"></div>
+
+          <!-- RIGHT SIDE PANEL: SPLIT KNOWLEDGE BASE / NOTES SECTION -->
+          <div x-show="!isMobile || viewMode === 'notes'" x-transition:enter="transition-all ease-out duration-200"
+            x-transition:enter-start="opacity-0 scale-98" x-transition:enter-end="opacity-100 scale-100"
+            :style="window.innerWidth >= 768 ? 'width: ' + notesWidth + 'px' : ''"
+            class="w-full md:w-auto flex-1 md:flex-initial flex flex-col shrink-0 overflow-hidden theme-bg-panel border-t md:border-t-0 md:border-l theme-border"
+            :class="{ 'select-none': isResizing }">
+
+            <!-- Notes Header -->
+            <div class="h-12 border-b theme-border flex items-center justify-between px-4 bg-geist-secondary shrink-0">
+              <div class="flex items-center gap-2">
+                <i class="ph ph-notebook theme-text-mute text-lg"></i>
+                <span class="text-xs font-bold tracking-widest font-mono text-neutral-400">KNOWLEDGE BOARD</span>
+              </div>
+
+              <button @click="createNewNote()"
+                class="text-xs border theme-border hover:bg-neutral-100 dark:hover:bg-neutral-800 bg-transparent px-2.5 py-1 theme-radius font-mono font-semibold text-neutral-400 hover:text-white transition">
+                + Create Note
+              </button>
+            </div>
+
+            <!-- Notes Internal Panel split (sidebar list & active view) -->
+            <div class="flex-1 flex flex-col min-h-0">
+
+              <!-- Filters & Tabs Bar -->
+              <div
+                class="px-4 pt-3 pb-2 border-b theme-border flex items-center justify-between shrink-0 bg-geist-secondary/10 gap-2">
+                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar font-mono text-[9px] font-bold">
+                  <button @click="notesFilterTab = 'all'"
+                    :class="notesFilterTab === 'all' ? 'bg-neutral-900 border border-neutral-700 dark:border-neutral-500 dark:bg-white text-white dark:text-black font-extrabold shadow-sm' : 'theme-text-mute hover:text-white border border-transparent'"
+                    class="px-2 py-0.5 rounded uppercase tracking-wider transition">All <span class="opacity-55"
+                      x-text="'(' + notes.filter(n => n.workspaceId === activeWorkspaceId).length + ')'"></span></button>
+                  <button @click="notesFilterTab = 'pinned'"
+                    :class="notesFilterTab === 'pinned' ? 'bg-amber-500/10 border border-amber-500/30 text-amber-500 font-extrabold shadow-sm' : 'theme-text-mute hover:text-white border border-transparent'"
+                    class="px-2 py-0.5 rounded uppercase tracking-wider transition">Pinned <span class="opacity-55"
+                      x-text="'(' + notes.filter(n => n.workspaceId === activeWorkspaceId && n.isPinned).length + ')'"></span></button>
+                  <button @click="notesFilterTab = 'grouped'"
+                    :class="notesFilterTab === 'grouped' ? 'bg-blue-500/10 border border-blue-500/30 text-blue-400 font-extrabold shadow-sm' : 'theme-text-mute hover:text-white border border-transparent'"
+                    class="px-2 py-0.5 rounded uppercase tracking-wider transition">Attached <span class="opacity-55"
+                      x-text="'(' + notes.filter(n => n.workspaceId === activeWorkspaceId && n.groupId).length + ')'"></span></button>
+                </div>
+              </div>
+
+              <!-- list of available documents -->
+              <div
+                class="border-b theme-border flex flex-col shrink-0 max-h-[290px] overflow-y-auto p-4 space-y-2.5 custom-scroll bg-geist-secondary/20">
+                <template x-for="note in filteredNotes()" :key="note.id">
+                  <div @click="selectNote(note.id, false)" @contextmenu.prevent.stop="openContextMenu($event, 'note', note.id)"
+                    :style="activeNoteId === note.id ? 'border-color: ' + (activeWorkspace ? activeWorkspace.color : 'var(--text-primary)') : ''"
+                    :class="activeNoteId === note.id ? 'theme-bg-card font-medium border-l-4 shadow-[0_4px_16px_rgba(0,0,0,0.1)]' : 'border-neutral-200 dark:border-neutral-900/60 theme-bg-main hover:border-neutral-400 dark:hover:border-neutral-700'"
+                    class="p-3.5 border rounded-lg note-list-card transition-all duration-200 cursor-pointer relative group flex flex-col">
+
+                    <div class="flex justify-between items-start gap-1">
+                      <div class="flex items-center gap-1.5 truncate pr-14">
+                        <i class="ph ph-file-text text-sm"
+                          :style="'color: ' + (activeNoteId === note.id ? (activeWorkspace ? activeWorkspace.color : 'currentColor') : 'var(--text-secondary)')"></i>
+                        <span class="text-xs font-bold theme-text-main truncate"
+                          x-text="note.title || 'Untitled Document'"></span>
+                      </div>
+
+                      <!-- Pinned Toggle (Always Visible if pinned, hover if not) -->
+                      <button @click.stop="togglePin(note)"
+                        class="absolute right-9 top-3.5 text-neutral-400 hover:text-amber-500 duration-150-all">
+                        <i :class="note.isPinned ? 'ph-fill ph-push-pin text-amber-500' : 'ph ph-push-pin opacity-0 group-hover:opacity-100'"
+                          class="text-xs"></i>
+                      </button>
+
+                      <!-- Delete Button (Visible on hover) -->
+                      <button @click.stop="deleteNote(note.id)"
+                        class="absolute right-3.5 top-3.5 text-neutral-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition duration-150">
+                        <i class="ph ph-trash text-xs"></i>
+                      </button>
+                    </div>
+
+                    <!-- Text Preview Snippet -->
+                    <span
+                      class="text-[10px] theme-text-sub mt-1.5 line-clamp-2 leading-relaxed block overflow-hidden font-sans"
+                      x-text="note.content ? note.content.replace(/<[^>]*>/g, '').slice(0, 120) : 'No documentation recorded. Begin editing to capture notes...'"></span>
+
+                    <!-- Stats Details Row -->
+                    <div
+                      class="mt-3 flex flex-wrap items-center gap-2 justify-between text-[9px] font-mono theme-text-mute border-t border-dashed theme-border pt-2 leading-none">
+                      <div class="flex items-center gap-2">
+                        <span class="flex items-center gap-1">
+                          <i class="ph ph-text-t"></i>
+                          <span x-text="getWordCount(note) + ' w'"></span>
+                        </span>
+                        <span>•</span>
+                        <span>EDITED: <span x-text="formatShortDate(note.lastEdited)"></span></span>
+                      </div>
+
+                      <!-- Column status linkage badge -->
+                      <template x-if="note.groupId && (activeWorkspace?.groups || []).find(g => g.id === note.groupId)">
+                        <span
+                          class="bg-blue-500/10 dark:bg-zinc-800 border border-blue-500/20 dark:border-zinc-700/60 text-blue-500 dark:text-blue-300 px-1.5 py-0.5 rounded text-[8px] font-medium uppercase font-mono max-w-[124px] truncate"
+                          x-text="(activeWorkspace?.groups || []).find(g => g.id === note.groupId)?.name"></span>
+                      </template>
+                      <template x-if="!note.groupId">
+                        <span
+                          class="bg-zinc-100 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 text-zinc-500 px-1.5 py-0.5 rounded text-[8px] font-mono uppercase tracking-wide">General</span>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+
+                <template x-if="filteredNotes().length === 0">
+                  <div class="text-center py-8">
+                    <i class="ph ph-notebook text-2xl theme-text-mute opacity-50 mb-1.5 block mx-auto"></i>
+                    <p class="text-[10px] tracking-tight text-neutral-500 font-mono">No workspace documents match
+                      filters
+                    </p>
+                  </div>
+                </template>
+              </div>
+
+              <!-- Notes editing space (Realtime auto-save) -->
+              <div class="flex-1 flex flex-col p-4 overflow-hidden bg-geist-background/25">
+                <template x-if="activeNote">
+                  <div class="flex flex-col shrink-0 overflow-hidden">
+                    <!-- Dynamic text title -->
+                    <input type="text" x-model="activeNote.title"
+                      @input="activeNote.lastEdited = new Date().toISOString(); saveData()"
+                      placeholder="Document title..."
+                      class="text-sm font-bold bg-transparent border-b theme-border focus:border-neutral-500 outline-none w-full pb-2 mb-3 placeholder-neutral-600 font-mono theme-text-main" />
+
+                    <!-- Workspace & Column Group Reassignment Selector -->
+                    <div
+                      class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3.5 text-[10px] font-mono border-b theme-border pb-3 shrink-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="theme-text-mute uppercase font-bold text-[8px] tracking-wider">Workspace:</span>
+                        <select x-model="activeNote.workspaceId"
+                          @change="saveData(); activeWorkspaceId = activeNote.workspaceId"
+                          class="bg-transparent theme-text-main border theme-border theme-radius py-1 px-2.5 focus:outline-none focus:border-neutral-500 font-mono text-[9px]">
+                          <template x-for="ws in workspaces" :key="ws.id">
+                            <option :value="ws.id" x-text="ws.icon + ' ' + ws.name"></option>
+                          </template>
+                        </select>
+                      </div>
+
+                      <div class="flex items-center gap-1.5">
+                        <span class="theme-text-mute uppercase font-bold text-[8px] tracking-wider">Column:</span>
+                        <select x-model="activeNote.groupId" @change="saveData()"
+                          class="bg-transparent theme-text-main border theme-border theme-radius py-1 px-2.5 focus:outline-none focus:border-neutral-500 font-mono text-[9px]">
+                          <option value="">(None - General Notes)</option>
+                          <template x-for="g in activeNoteWorkspaceGroups" :key="g.id">
+                            <option :value="g.id" x-text="'📁 ' + g.name"></option>
+                          </template>
+                        </select>
+                      </div>
+
+                      <!-- Dynamic statistics -->
+                      <div class="flex items-center gap-1.5 ml-auto text-zinc-500">
+                        <i class="ph ph-text-t"></i>
+                        <span x-text="getWordCount(activeNote) + ' words'"></span>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+
+                <!-- Quill mount stays in DOM for reliable init/sync -->
+                <div id="note-rt-editor-mount" x-show="activeNote"
+                  class="flex-1 flex flex-col overflow-hidden text-xs min-h-0"></div>
+
+                <div x-show="!activeNote"
+                  class="flex flex-col items-center justify-center flex-1 text-center p-6 text-zinc-500">
+                  <i class="ph-duotone ph-book-open text-3xl mb-2 opacity-50"></i>
+                  <p class="text-xs font-mono">Select some document or click "+ Create Note" above to begin editing
+                    metadata dynamically.</p>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+        </div>
+      </main>
+
+      <!-- WORKSPACE ADD/EDIT FORM MODAL -->
+      <div x-show="showWorkspaceModal"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 select-none"
+        x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100">
+        <div
+          class="w-full max-w-sm border theme-border theme-bg-card p-6 rounded-lg shadow-xl flex flex-col gap-4 glow-border"
+          @click.outside="showWorkspaceModal = false">
+          <div class="flex items-center justify-between border-b theme-border pb-3">
+            <h3 class="text-sm font-bold font-mono tracking-wider"
+              x-text="editingWorkspaceId ? 'EDIT WORKSPACE CREDENTIALS' : 'BUILD NEW WORKSPACE'"></h3>
+            <button @click="showWorkspaceModal = false" class="text-neutral-500 hover:text-white transition"><i
+                class="ph ph-x"></i></button>
+          </div>
+
+          <!-- Name input -->
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono text-neutral-400">WORKSPACE LABEL</label>
+            <input type="text" x-model="newWorkspaceName" placeholder="e.g. Design Lab, Core Services, Coding"
+              class="theme-bg-main border theme-border px-3 py-2 text-xs theme-radius theme-text-main outline-none focus:border-neutral-500 font-mono"
+              @keydown.enter="saveWorkspace()" />
+          </div>
+
+          <!-- Emoji Icon pickers -->
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono text-neutral-400">EMOJI AVATAR</label>
+            <div class="flex flex-wrap gap-2">
+              <template x-for="emo in ['💼', '🏠', '🚀', '⚡', '🎨', '🧪', '📚', '⚙️', '🎯', '💾']">
+                <button type="button" @click="newWorkspaceIcon = emo"
+                  :class="newWorkspaceIcon === emo ? 'border-neutral-100 bg-neutral-900 border-2' : 'border-transparent theme-bg-panel hover:bg-neutral-800'"
+                  class="w-8 h-8 rounded border flex items-center justify-center text-sm transition">
+                  <span x-text="emo"></span>
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Color pickers -->
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono text-neutral-400">ACCENT IDENTIFIER</label>
+            <div class="flex flex-wrap gap-2">
+              <template x-for="hex in ['#0070f3', '#10b981', '#fbbf24', '#f43f5e', '#8b5cf6', '#06b6d4', '#64748b']">
+                <button type="button" @click="newWorkspaceColor = hex" :style="'background-color: ' + hex"
+                  :class="newWorkspaceColor === hex ? 'ring-2 ring-white ring-offset-2 ring-offset-black scale-110' : 'opacity-70 hover:opacity-100'"
+                  class="w-6 h-6 rounded-full border border-black/20 transition"></button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Actions -->
+          <div class="flex items-center justify-between border-t theme-border pt-4 mt-2">
+            <div>
+              <!-- Only show delete on existing workspaces -->
+              <template x-if="editingWorkspaceId">
+                <button type="button" @click="deleteWorkspace(editingWorkspaceId)"
+                  class="text-xs text-red-500 hover:text-red-400 hover:underline font-mono">
+                  Delete Workspace
+                </button>
+              </template>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" @click="showWorkspaceModal = false"
+                class="text-xs theme-text-sub hover:underline px-3 font-mono">
+                Cancel
+              </button>
+              <button type="button" @click="saveWorkspace()"
+                class="bg-white text-black dark:bg-white dark:text-black hover:opacity-90 px-4 py-2 text-xs theme-radius font-bold transition font-mono">
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACCOUNT CENTER MODAL -->
+      <div x-show="showAccountModal" x-cloak
+        class="fixed inset-0 z-[92] flex items-center justify-center p-4 bg-black/80"
+        x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 scale-95"
+        x-transition:enter-end="opacity-100 scale-100">
+        <div
+          class="w-full max-w-4xl max-h-[92vh] overflow-hidden theme-bg-card border theme-border rounded-xl shadow-2xl">
+          <div class="px-5 py-3.5 border-b theme-border bg-geist-secondary/35 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <i class="ph ph-user-gear text-base text-blue-300"></i>
+              <div>
+                <h3 class="text-sm font-bold font-mono tracking-wide uppercase">Account Center</h3>
+                <p class="text-[10px] theme-text-mute font-mono" x-text="auth.username + ' • ' + auth.role"></p>
+              </div>
+            </div>
+            <button @click="closeAccountManager()" class="text-neutral-500 hover:text-white transition p-1"><i
+                class="ph ph-x"></i></button>
+          </div>
+
+          <div
+            class="px-5 pt-3 pb-2 border-b theme-border flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest">
+            <button @click="accountTab = 'profile'"
+              :class="accountTab === 'profile' ? 'bg-blue-500/15 border-blue-500/50 text-blue-300' : 'theme-border theme-text-mute hover:text-white'"
+              class="px-3 py-1 rounded border transition">Profile</button>
+            <button @click="accountTab = 'security'"
+              :class="accountTab === 'security' ? 'bg-amber-500/15 border-amber-500/50 text-amber-300' : 'theme-border theme-text-mute hover:text-white'"
+              class="px-3 py-1 rounded border transition">Security</button>
+            <button x-show="hasAdminAccess()" @click="accountTab = 'admin'; loadAdminUsers()"
+              :class="accountTab === 'admin' ? 'bg-red-500/15 border-red-500/50 text-red-300' : 'theme-border theme-text-mute hover:text-white'"
+              class="px-3 py-1 rounded border transition">Admin</button>
+            <button x-show="isSuperAdmin()" @click="accountTab = 'superadmin'; loadStorageStatus(); loadAuditLogs()"
+              :class="accountTab === 'superadmin' ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300' : 'theme-border theme-text-mute hover:text-white'"
+              class="px-3 py-1 rounded border transition">Superadmin</button>
+          </div>
+
+          <div class="p-5 overflow-y-auto custom-scroll" style="max-height: calc(92vh - 120px);">
+            <template x-if="accountTab === 'profile'">
+              <div class="grid md:grid-cols-2 gap-5">
+                <div class="space-y-3">
+                  <h4 class="text-xs font-bold font-mono uppercase tracking-wider theme-text-main">Profile Info</h4>
+                  <div class="space-y-1.5">
+                    <label class="text-[10px] font-mono theme-text-mute uppercase">Username</label>
+                    <input type="text" x-model="profileForm.username"
+                      class="w-full theme-bg-main border theme-border rounded px-3 py-2 text-xs font-mono outline-none focus:border-neutral-500" />
+                  </div>
+                  <div class="space-y-1.5">
+                    <label class="text-[10px] font-mono theme-text-mute uppercase">Email</label>
+                    <input type="email" x-model="profileForm.email"
+                      class="w-full theme-bg-main border theme-border rounded px-3 py-2 text-xs font-mono outline-none focus:border-neutral-500" />
+                  </div>
+                  <div class="space-y-1.5">
+                    <label class="text-[10px] font-mono theme-text-mute uppercase">Confirm Current Password</label>
+                    <input type="password" x-model="profileForm.currentPassword"
+                      class="w-full theme-bg-main border theme-border rounded px-3 py-2 text-xs font-mono outline-none focus:border-neutral-500" />
+                  </div>
+                  <button @click="saveProfile()" :disabled="accountBusy"
+                    class="px-4 py-2 rounded bg-white text-black font-mono text-xs font-bold uppercase tracking-wider hover:opacity-90 disabled:opacity-50">Save
+                    Profile</button>
+                </div>
+                <div class="space-y-3">
+                  <h4 class="text-xs font-bold font-mono uppercase tracking-wider theme-text-main">Account Status</h4>
+                  <div class="border theme-border rounded p-3 space-y-2 text-xs font-mono theme-text-sub">
+                    <div class="flex justify-between"><span>Role</span><span class="uppercase"
+                        x-text="auth.role"></span></div>
+                    <div class="flex justify-between"><span>Authenticated</span><span
+                        class="text-emerald-400">YES</span></div>
+                    <div class="flex justify-between"><span>Trusted Device</span><span
+                        class="text-blue-300">ACTIVE</span></div>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <template x-if="accountTab === 'security'">
+              <div class="grid md:grid-cols-2 gap-5">
+                <div class="space-y-3">
+                  <h4 class="text-xs font-bold font-mono uppercase tracking-wider theme-text-main">Change Password</h4>
+                  <div class="space-y-1.5">
+                    <label class="text-[10px] font-mono theme-text-mute uppercase">Current Password</label>
+                    <input type="password" x-model="passwordForm.currentPassword"
+                      class="w-full theme-bg-main border theme-border rounded px-3 py-2 text-xs font-mono outline-none focus:border-neutral-500" />
+                  </div>
+                  <div class="space-y-1.5">
+                    <label class="text-[10px] font-mono theme-text-mute uppercase">New Password</label>
+                    <input type="password" x-model="passwordForm.newPassword"
+                      class="w-full theme-bg-main border theme-border rounded px-3 py-2 text-xs font-mono outline-none focus:border-neutral-500" />
+                  </div>
+                  <div class="space-y-1.5">
+                    <label class="text-[10px] font-mono theme-text-mute uppercase">Confirm New Password</label>
+                    <input type="password" x-model="passwordForm.confirmPassword"
+                      class="w-full theme-bg-main border theme-border rounded px-3 py-2 text-xs font-mono outline-none focus:border-neutral-500" />
+                  </div>
+                  <button @click="submitPasswordChange()" :disabled="accountBusy"
+                    class="px-4 py-2 rounded bg-amber-400 text-black font-mono text-xs font-bold uppercase tracking-wider hover:opacity-90 disabled:opacity-50">Update
+                    Password</button>
+                </div>
+                <div class="space-y-3">
+                  <h4 class="text-xs font-bold font-mono uppercase tracking-wider theme-text-main">Device Trust Controls
+                  </h4>
+                  <button @click="forgetThisDevice()"
+                    class="w-full text-left px-3 py-2 rounded border border-amber-500/30 hover:bg-amber-500/10 text-xs font-mono">Forget
+                    this device</button>
+                  <button @click="logoutAllTrustedDevices()"
+                    class="w-full text-left px-3 py-2 rounded border border-red-500/30 hover:bg-red-500/10 text-xs font-mono">Log
+                    out of all devices</button>
+                </div>
+              </div>
+            </template>
+
+            <template x-if="accountTab === 'admin' && hasAdminAccess()">
+              <div class="space-y-5">
+                <div class="grid md:grid-cols-2 gap-5">
+                  <div class="border theme-border rounded p-3 space-y-2">
+                    <h4 class="text-xs font-bold font-mono uppercase tracking-wider">Create User</h4>
+                    <input type="text" x-model="adminCreateForm.username" placeholder="username"
+                      class="w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="email" x-model="adminCreateForm.email" placeholder="email"
+                      class="w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="password" x-model="adminCreateForm.password" placeholder="password"
+                      class="w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <select x-model="adminCreateForm.role"
+                      class="w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500">
+                      <option value="user">user</option>
+                      <option value="admin">admin</option>
+                      <option x-show="isSuperAdmin()" value="superadmin">superadmin</option>
+                    </select>
+                    <button @click="adminCreateUser()" :disabled="accountBusy"
+                      class="px-3 py-1.5 rounded bg-white text-black text-xs font-mono font-bold uppercase">Create</button>
+                  </div>
+
+                  <div class="border theme-border rounded p-3 space-y-2">
+                    <h4 class="text-xs font-bold font-mono uppercase tracking-wider">User Maintenance</h4>
+                    <input type="text" x-model="adminEditForm.targetUsername" placeholder="target username"
+                      class="w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="text" x-model="adminEditForm.username" placeholder="new username"
+                      class="w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="email" x-model="adminEditForm.email" placeholder="new email"
+                      class="w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <div class="grid grid-cols-2 gap-2">
+                      <select x-model="adminEditForm.role"
+                        class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500">
+                        <option value="user">user</option>
+                        <option value="admin">admin</option>
+                        <option x-show="isSuperAdmin()" value="superadmin">superadmin</option>
+                      </select>
+                      <label class="flex items-center gap-2 text-[10px] font-mono px-2 border theme-border rounded">
+                        <input type="checkbox" x-model="adminEditForm.emailVerified" class="w-3 h-3" /> verified
+                      </label>
+                    </div>
+                    <button @click="adminUpdateUser()" :disabled="accountBusy"
+                      class="px-3 py-1.5 rounded bg-blue-400 text-black text-xs font-mono font-bold uppercase">Update
+                      User</button>
+                  </div>
+                </div>
+
+                <div class="border theme-border rounded p-3 space-y-2">
+                  <h4 class="text-xs font-bold font-mono uppercase tracking-wider">Admin Actions</h4>
+                  <div class="grid md:grid-cols-3 gap-2">
+                    <input type="text" x-model="adminResetPasswordForm.targetUsername" placeholder="username"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="password" x-model="adminResetPasswordForm.newPassword" placeholder="new password"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <button @click="adminResetUserPassword()" :disabled="accountBusy"
+                      class="px-3 py-1.5 rounded bg-amber-400 text-black text-xs font-mono font-bold uppercase">Reset
+                      Password</button>
+                  </div>
+                </div>
+
+                <div class="border theme-border rounded overflow-hidden">
+                  <div
+                    class="px-3 py-2 border-b theme-border bg-geist-secondary/30 flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[10px] font-mono uppercase tracking-widest">Users Directory</span>
+                    <span class="text-[10px] font-mono theme-text-mute"
+                      x-text="adminUsers.length + ' loaded / ' + adminListTotal + ' matched'"></span>
+                  </div>
+
+                  <div class="p-3 border-b theme-border grid md:grid-cols-6 gap-2">
+                    <input type="text" x-model="adminFilters.search" @input.debounce.300ms="applyAdminFilters()"
+                      placeholder="search username/email"
+                      class="md:col-span-2 w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+
+                    <select x-model="adminFilters.role" @change="applyAdminFilters()"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500">
+                      <option value="all">role: all</option>
+                      <option value="superadmin">role: superadmin</option>
+                      <option value="admin">role: admin</option>
+                      <option value="user">role: user</option>
+                    </select>
+
+                    <select x-model="adminFilters.status" @change="applyAdminFilters()"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500">
+                      <option value="all">status: all</option>
+                      <option value="active">status: active</option>
+                      <option value="suspended">status: suspended</option>
+                    </select>
+
+                    <select x-model="adminFilters.verified" @change="applyAdminFilters()"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500">
+                      <option value="all">verification: all</option>
+                      <option value="verified">verification: verified</option>
+                      <option value="unverified">verification: unverified</option>
+                    </select>
+
+                    <select x-model="adminFilters.sort" @change="applyAdminFilters()"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500">
+                      <option value="username_asc">sort: username A-Z</option>
+                      <option value="username_desc">sort: username Z-A</option>
+                      <option value="created_desc">sort: newest first</option>
+                      <option value="created_asc">sort: oldest first</option>
+                      <option value="role_asc">sort: role asc</option>
+                      <option value="role_desc">sort: role desc</option>
+                    </select>
+                  </div>
+
+                  <div class="px-3 py-2 border-b theme-border flex items-center justify-end">
+                    <button @click="resetAdminFilters()" :disabled="adminListLoading"
+                      class="px-2.5 py-1 text-[10px] border theme-border rounded hover:bg-neutral-900/30 font-mono uppercase disabled:opacity-40">Reset
+                      Filters</button>
+                  </div>
+
+                  <div class="max-h-72 overflow-y-auto custom-scroll divide-y theme-border">
+                    <template x-if="adminUsers.length === 0 && !adminListLoading">
+                      <div class="px-3 py-5 text-center text-[11px] font-mono theme-text-mute uppercase">No users match
+                        current filters</div>
+                    </template>
+
+                    <template x-for="user in adminUsers" :key="user.username">
+                      <div class="px-3 py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <div class="min-w-0 space-y-0.5">
+                          <div class="flex items-center gap-1.5">
+                            <p class="font-mono font-bold truncate" x-text="user.username"></p>
+                            <span class="px-1.5 py-0.5 text-[9px] rounded border font-mono uppercase"
+                              :class="user.suspended ? 'border-red-500/40 text-red-300' : 'border-emerald-500/40 text-emerald-300'"
+                              x-text="getAdminStatusLabel(user)"></span>
+                          </div>
+                          <p class="theme-text-mute text-[10px] truncate"
+                            x-text="user.email + ' • ' + user.role + ' • devices: ' + user.trusted_devices_count"></p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <button @click="startEditUser(user)"
+                            class="px-2 py-1 text-[10px] border theme-border rounded hover:bg-neutral-900/30 font-mono">Edit</button>
+                          <button @click="adminRevokeUserDevices(user.username)"
+                            class="px-2 py-1 text-[10px] border border-amber-500/30 rounded hover:bg-amber-500/10 font-mono">Devices</button>
+                          <button x-show="!user.suspended" @click="adminSetUserSuspension(user.username, true)"
+                            class="px-2 py-1 text-[10px] border border-orange-500/30 rounded hover:bg-orange-500/10 font-mono">Suspend</button>
+                          <button x-show="user.suspended" @click="adminSetUserSuspension(user.username, false)"
+                            class="px-2 py-1 text-[10px] border border-emerald-500/30 rounded hover:bg-emerald-500/10 font-mono">Unsuspend</button>
+                          <button @click="adminDeleteUser(user.username)"
+                            class="px-2 py-1 text-[10px] border border-red-500/30 rounded hover:bg-red-500/10 font-mono">Delete</button>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+
+                  <div class="px-3 py-2 border-t theme-border flex items-center justify-between">
+                    <span class="text-[10px] font-mono theme-text-mute"
+                      x-text="adminListLoading ? 'Loading...' : (adminListHasMore ? 'More users available' : 'End of list')"></span>
+                    <button @click="loadMoreAdminUsers()" :disabled="!adminListHasMore || adminListLoading"
+                      class="px-3 py-1 text-[10px] border theme-border rounded hover:bg-neutral-900/30 font-mono uppercase disabled:opacity-40">Load
+                      More</button>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <template x-if="accountTab === 'superadmin' && isSuperAdmin()">
+              <div class="space-y-5">
+                <div class="border theme-border rounded p-4 space-y-3">
+                  <div class="flex items-center justify-between gap-3">
+                    <h4 class="text-xs font-bold font-mono uppercase tracking-wider">Audit Logs</h4>
+                    <button @click="loadAuditLogs()"
+                      class="px-3 py-1.5 rounded border theme-border text-[10px] font-mono uppercase hover:bg-neutral-900/20">Refresh</button>
+                  </div>
+                  <div class="grid md:grid-cols-5 gap-2">
+                    <input type="text" x-model="auditLogFilters.search" @input.debounce.300ms="loadAuditLogs()"
+                      placeholder="search logs"
+                      class="md:col-span-2 theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <select x-model="auditLogFilters.level" @change="loadAuditLogs()"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500">
+                      <option value="all">level: all</option>
+                      <option value="info">info</option>
+                      <option value="warning">warning</option>
+                      <option value="error">error</option>
+                    </select>
+                    <input type="text" x-model="auditLogFilters.action" @input.debounce.300ms="loadAuditLogs()"
+                      placeholder="action"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="text" x-model="auditLogFilters.username" @input.debounce.300ms="loadAuditLogs()"
+                      placeholder="username"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                  </div>
+                  <div class="max-h-52 overflow-y-auto custom-scroll divide-y theme-border rounded border theme-border">
+                    <template x-if="auditLogs.length === 0">
+                      <div class="px-3 py-4 text-[11px] font-mono theme-text-mute uppercase text-center">No log entries
+                        found</div>
+                    </template>
+                    <template x-for="entry in auditLogs" :key="entry.timestamp + entry.action + entry.message">
+                      <div class="px-3 py-2 text-[10px] font-mono theme-text-sub space-y-0.5">
+                        <div class="flex items-center justify-between gap-3">
+                          <span class="uppercase text-emerald-300" x-text="entry.action"></span>
+                          <span class="text-[9px] theme-text-mute" x-text="entry.timestamp"></span>
+                        </div>
+                        <div class="flex items-center gap-2 text-[9px] theme-text-mute">
+                          <span class="px-1.5 py-0.5 rounded border" x-text="entry.level"></span>
+                          <span x-show="entry.username" x-text="'user: ' + entry.username"></span>
+                        </div>
+                        <p class="text-[10px] text-white/90" x-text="entry.message"></p>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+
+                <div class="border theme-border rounded p-4 space-y-3">
+                  <div class="flex items-center justify-between gap-3">
+                    <h4 class="text-xs font-bold font-mono uppercase tracking-wider">Storage Driver Control</h4>
+                    <span class="text-[10px] font-mono theme-text-mute"
+                      x-text="'Current: ' + (storageConfigStatus.driver || 'sqlite')"></span>
+                  </div>
+                  <p class="text-[11px] theme-text-mute font-mono leading-relaxed">Switch persistence between SQLite and
+                    MySQL. MySQL changes are validated before apply.</p>
+
+                  <div class="grid md:grid-cols-2 gap-2">
+                    <label class="text-[10px] font-mono uppercase theme-text-mute">Driver</label>
+                    <select x-model="storageConfigDraft.driver"
+                      class="w-full theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500">
+                      <option value="sqlite">sqlite</option>
+                      <option value="mysql">mysql</option>
+                    </select>
+                  </div>
+
+                  <div x-show="storageConfigDraft.driver === 'mysql'" class="grid md:grid-cols-2 gap-2">
+                    <input type="text" x-model="storageConfigDraft.mysql.host" placeholder="DB host"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="number" x-model.number="storageConfigDraft.mysql.port" placeholder="DB port"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="text" x-model="storageConfigDraft.mysql.database" placeholder="DB name"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="text" x-model="storageConfigDraft.mysql.username" placeholder="DB user"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="password" x-model="storageConfigDraft.mysql.password"
+                      placeholder="DB password (leave blank to keep masked value)"
+                      class="md:col-span-2 theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                    <input type="text" x-model="storageConfigDraft.mysql.charset" placeholder="charset"
+                      class="theme-bg-main border theme-border rounded px-2.5 py-1.5 text-xs font-mono outline-none focus:border-neutral-500" />
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2 pt-1">
+                    <button @click="testStorageConfig()" :disabled="storageConfigBusy"
+                      class="px-3 py-1.5 rounded border border-amber-500/40 text-amber-200 text-xs font-mono uppercase hover:bg-amber-500/10 disabled:opacity-40">Test
+                      Connection</button>
+                    <button @click="saveStorageConfig()" :disabled="storageConfigBusy"
+                      class="px-3 py-1.5 rounded bg-emerald-400 text-black text-xs font-mono font-bold uppercase disabled:opacity-40">Apply
+                      Driver</button>
+                    <button @click="loadStorageStatus()" :disabled="storageConfigBusy"
+                      class="px-3 py-1.5 rounded border theme-border text-xs font-mono uppercase hover:bg-neutral-900/20 disabled:opacity-40">Reload</button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- FIRST-TIME ONBOARDING / DATA BOOTSTRAP TOUR -->
+      <div x-show="showOnboardingModal" x-cloak
+        class="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/80"
+        x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 scale-95"
+        x-transition:enter-end="opacity-100 scale-100">
+        <div class="w-full max-w-md theme-bg-card border theme-border rounded-xl shadow-2xl overflow-hidden"
+          @click.outside="onboardingMode === 'manual' ? closeOnboarding() : null">
+
+          <div class="px-5 py-4 border-b theme-border bg-geist-secondary/40 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i class="ph ph-compass-tool text-base text-emerald-400"></i>
+              <h3 class="text-sm font-bold tracking-wide font-mono">Workspace Quick Tour</h3>
+            </div>
+            <button x-show="onboardingMode === 'manual'" @click="closeOnboarding()"
+              class="text-neutral-500 hover:text-white transition p-1">
+              <i class="ph ph-x"></i>
+            </button>
+          </div>
+
+          <div class="p-5 flex flex-col gap-4">
+            <div
+              class="w-12 h-12 rounded-xl border theme-border theme-bg-main flex items-center justify-center text-2xl"
+              x-text="onboardingSlides[onboardingStep].icon"></div>
+
+            <div class="space-y-1.5">
+              <h4 class="text-base font-bold theme-text-main" x-text="onboardingSlides[onboardingStep].title"></h4>
+              <p class="text-xs theme-text-sub leading-relaxed" x-text="onboardingSlides[onboardingStep].description">
+              </p>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <template x-for="(slide, idx) in onboardingSlides" :key="idx">
+                <span class="h-1.5 rounded-full transition-all duration-200"
+                  :class="idx === onboardingStep ? 'w-8 bg-emerald-400' : 'w-2.5 bg-neutral-600'"></span>
+              </template>
+            </div>
+
+            <template x-if="onboardingStep < onboardingSlides.length - 1">
+              <div class="flex items-center justify-between pt-2">
+                <button @click="prevOnboardingStep()" :disabled="onboardingStep === 0"
+                  class="text-xs px-3 py-1.5 rounded border theme-border theme-text-sub hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition font-mono">Back</button>
+                <button @click="nextOnboardingStep()"
+                  class="text-xs px-4 py-1.5 rounded bg-emerald-500/90 hover:bg-emerald-400 text-black font-bold transition font-mono uppercase tracking-wide">Next</button>
+              </div>
+            </template>
+
+            <template x-if="onboardingStep === onboardingSlides.length - 1">
+              <div class="pt-2 space-y-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button @click="startBlankWorkspace()"
+                    class="px-3 py-2 rounded border theme-border theme-bg-main hover:border-neutral-500 transition text-left">
+                    <span class="block text-xs font-bold uppercase tracking-wide font-mono">Start Blank</span>
+                    <span class="block text-[10px] theme-text-sub mt-1">No demo records. You build everything from
+                      scratch.</span>
+                  </button>
+                  <button @click="generateSampleData()"
+                    class="px-3 py-2 rounded border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 transition text-left">
+                    <span class="block text-xs font-bold uppercase tracking-wide font-mono text-emerald-300">Load Sample
+                      Data</span>
+                    <span class="block text-[10px] theme-text-sub mt-1">Generate demo workspaces, tasks, and
+                      documents.</span>
+                  </button>
+                </div>
+                <button x-show="onboardingMode === 'manual'" @click="closeOnboarding()"
+                  class="w-full text-[10px] uppercase tracking-widest text-neutral-500 hover:text-neutral-300 transition font-mono">Close
+                  wizard</button>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- SYSTEM STORAGE CLEANUP MODAL -->
+      <div x-show="showCleanupModal" x-cloak
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 select-none"
+        x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100">
+        <div
+          class="w-full max-w-sm border border-red-500/30 theme-bg-card p-6 rounded-lg shadow-xl flex flex-col gap-4 shadow-[0_0_20px_rgba(239,68,68,0.1)]"
+          @click.outside="showCleanupModal = false">
+          <div class="flex items-center justify-between border-b border-red-500/20 pb-3">
+            <div class="flex items-center gap-2">
+              <i class="ph-bold ph-warning-octagon text-red-500 text-base"></i>
+              <h3 class="text-sm font-bold font-mono tracking-wider text-red-500">SYSTEM STORAGE CLEANUP</h3>
+            </div>
+            <button @click="showCleanupModal = false" class="text-neutral-500 hover:text-white transition"><i
+                class="ph ph-x"></i></button>
+          </div>
+
+          <div
+            class="bg-red-500/10 border border-red-500/20 p-3 rounded font-mono text-[10px] leading-relaxed text-red-400">
+            WARNING: Purging system resources is permanent. Ensure you have backed up any vital workflows before
+            launching
+            deletion procedures.
+          </div>
+
+          <!-- Checkboxes -->
+          <div class="flex flex-col gap-3.5 my-1">
+            <!-- Local cache checkbox -->
+            <label class="flex items-start gap-2.5 cursor-pointer text-xs font-mono">
+              <input type="checkbox" x-model="cleanupOptions.local"
+                class="rounded bg-black border-red-500/40 text-red-500 focus:ring-0 w-4 h-4 mt-0.5 shrink-0" />
+              <div class="flex flex-col gap-0.5">
+                <span class="font-bold theme-text-main leading-none uppercase">Purge Local Environment</span>
+                <span class="text-[10px] theme-text-mute font-normal">Wipes browser local database keys, themes, color
+                  matrix, layout pane sizes.</span>
+              </div>
+            </label>
+
+            <!-- Remote sync backup checkbox -->
+            <label class="flex items-start gap-2.5 cursor-pointer text-xs font-mono"
+              :class="!auth.isAuthenticated ? 'opacity-40 cursor-not-allowed' : ''">
+              <input type="checkbox" x-model="cleanupOptions.remote" :disabled="!auth.isAuthenticated"
+                class="rounded bg-black border-red-500/40 text-red-500 focus:ring-0 w-4 h-4 mt-0.5 shrink-0" />
+              <div class="flex flex-col gap-0.5">
+                <span class="font-bold theme-text-main leading-none uppercase">Purge Cloud Backups</span>
+                <span class="text-[10px] theme-text-mute font-normal text-zinc-500">
+                  <span x-show="auth.isAuthenticated">Erases year/month JSON timelines and master database shortcuts on
+                    server.</span>
+                  <span x-show="!auth.isAuthenticated">Only available when a target user is actively
+                    authenticated.</span>
+                </span>
+              </div>
+            </label>
+          </div>
+
+          <!-- Actions -->
+          <div class="flex items-center justify-end gap-3 border-t border-red-500/10 pt-4 mt-2 font-mono">
+            <button type="button" @click="showCleanupModal = false"
+              class="text-xs theme-text-sub hover:underline px-3 transition">
+              CANCEL
+            </button>
+            <button type="button" @click="executeSystemCleanup()"
+              class="bg-red-600 border border-red-700 hover:bg-red-500 text-white font-semibold px-4 py-2 text-xs theme-radius transition tracking-wide shadow-[0_0_12px_rgba(239,68,68,0.2)]">
+              EXECUTE PURGE
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TASK DETAILS DETAILS MODAL (QUILL WYSIWYG EDITOR ENCAPSULATED) -->
+      <div x-show="editingTaskId" class="fixed inset-0 z-50 flex items-center justify-end bg-black/80 select-none"
+        x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-x-12"
+        x-transition:enter-end="opacity-100 translate-x-0">
+        <div
+          class="w-full max-w-xl h-full border-l theme-border theme-bg-card p-6 shadow-2xl flex flex-col justify-between overflow-hidden"
+          @click.outside="editingTaskId = null">
+          <div class="flex flex-col flex-1 min-h-0">
+
+            <!-- Header buttons -->
+            <div class="flex items-center justify-between border-b theme-border pb-4 mb-4">
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] font-mono tracking-widest text-[#39ff14]"
+                  x-text="'TASKID: ' + editingTaskId"></span>
+              </div>
+              <button @click="editingTaskId = null" class="text-neutral-500 hover:text-white transition p-1"><i
+                  class="ph ph-x text-lg"></i></button>
+            </div>
+
+            <!-- Form fields (x-if avoids binding errors when task missing) -->
+            <template x-if="editingTask">
+              <div class="space-y-5 flex-1 overflow-y-auto no-scrollbar pr-1 min-h-0 flex flex-col">
+
+                <!-- Task Title editable -->
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-[9px] font-bold font-mono theme-text-mute">TASK CAPTION</label>
+                  <input type="text" x-model="editingTask.title" @input="saveData()"
+                    class="text-base font-bold bg-transparent border-b border-transparent hover:border-neutral-800 focus:border-neutral-500 outline-none w-full pb-1 placeholder-neutral-600 truncate font-sans" />
+                </div>
+
+                <!-- Inline Grid settings (Priority, Group reassign, Due date) -->
+                <div class="grid grid-cols-3 gap-4">
+
+                  <!-- Priority selection -->
+                  <div class="flex flex-col gap-1.5">
+                    <label class="text-[9px] font-bold font-mono theme-text-mute">FLOW PRIORITY</label>
+                    <select x-model="editingTask.priority" @change="saveData()"
+                      class="theme-bg-main border theme-border px-2 py-1.5 text-xs theme-radius theme-text-main outline-none focus:border-neutral-500">
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                      <option value="urgent">Urgent</option>
+                    </select>
+                  </div>
+
+                  <!-- Group / Column assignment -->
+                  <div class="flex flex-col gap-1.5">
+                    <label class="text-[9px] font-bold font-mono theme-text-mute">PIPELINE STATUS</label>
+                    <select x-model="editingTask.groupId" @change="saveData()"
+                      class="theme-bg-main border theme-border px-2 py-1.5 text-xs theme-radius theme-text-main outline-none focus:border-neutral-500">
+                      <template x-for="g in (activeWorkspace ? activeWorkspace.groups : [])" :key="g.id">
+                        <option :value="g.id" x-text="g.name"></option>
+                      </template>
+                    </select>
+                  </div>
+
+                  <!-- Due date picker -->
+                  <div class="flex flex-col gap-1.5">
+                    <label class="text-[9px] font-bold font-mono theme-text-mute">CALENDAR CAP</label>
+                    <input type="date" x-model="editingTask.dueDate" @change="saveData()"
+                      class="theme-bg-main border theme-border px-2.5 py-1.5 text-xs theme-radius theme-text-main outline-none focus:border-neutral-500 font-mono" />
+                  </div>
+
+                </div>
+
+                <!-- Task Done Complete checkbox details toggle -->
+                <div class="flex items-center justify-between theme-bg-panel border theme-border p-3 rounded">
+                  <span class="text-xs font-mono font-bold">TASK EXECUTION STATE</span>
+                  <button @click="toggleTaskDone(editingTask)"
+                    :class="editingTask.done ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500' : 'bg-neutral-900 text-white dark:bg-white dark:text-black'"
+                    class="px-4 py-1.5 rounded text-xs font-mono font-bold border transition duration-150 uppercase"
+                    x-text="editingTask.done ? 'Done / Completed' : 'Mark Completed'"></button>
+                </div>
+
+                <!-- Task description label -->
+                <div class="flex flex-col gap-2 flex-1 min-h-0">
+                  <label class="text-[9px] font-bold font-mono theme-text-mute uppercase tracking-widest">TASK NOTES &
+                    DOCUMENTATION</label>
+                </div>
+
+              </div>
+            </template>
+
+            <!-- Quill mount stays in DOM while the task drawer is open -->
+            <div x-show="editingTask" class="flex flex-col gap-2 flex-1 min-h-0 pb-2">
+              <div id="task-rt-editor" class="text-xs font-mono min-h-[140px] flex-1"></div>
+            </div>
+
+            <template x-if="!editingTask && editingTaskId">
+              <div class="flex flex-col items-center justify-center p-12 text-center text-zinc-500">
+                <i class="ph ph-skull text-3xl opacity-50 mb-2 animate-pulse"></i>
+                <p class="text-xs font-mono">Could not locate active task reference inside database records.</p>
+              </div>
+            </template>
+
+          </div>
+
+          <!-- Danger actions at bottom -->
+          <div class="border-t theme-border pt-4 flex justify-between items-center shrink-0">
+            <button type="button" @click="deleteTask(editingTask.id)"
+              class="text-xs text-red-500 hover:text-red-400 hover:underline font-mono">
+              DELETE TASK RECORD
+            </button>
+            <button type="button" @click="editingTaskId = null"
+              class="bg-neutral-900 dark:bg-white text-white dark:text-black hover:opacity-90 px-4 py-2 text-xs theme-radius font-bold transition font-mono">
+              CLOSE PANEL
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- DYNAMIC TRANSITIONS CONTEXT MENU PANEL -->
+      <div x-show="contextMenu.show" x-cloak class="context-menu-container flex flex-col py-1 overflow-hidden"
+        :style="'left: ' + contextMenu.x + 'px; top: ' + contextMenu.y + 'px;'" @click.away="contextMenu.show = false"
+        @click.stop="">
+
+        <!-- Workspace Actions -->
+        <template x-if="contextMenu.type === 'workspace'">
+          <div class="flex flex-col">
+            <div
+              class="px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-600 border-b theme-border mb-1 font-mono">
+              Workspace Actions</div>
+
+            <div class="context-menu-item"
+              @click="openEditWorkspaceModal(workspaces.find(w => w.id === contextMenu.targetId)); contextMenu.show = false">
+              <i class="ph ph-sliders"></i>
+              <span class="font-mono">Edit Settings</span>
+            </div>
+
+            <div class="context-menu-item" @click="duplicateWorkspace(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-copy"></i>
+              <span class="font-mono">Duplicate Workspace</span>
+            </div>
+
+            <div class="context-menu-item"
+              @click="completeAllWorkspaceTasks(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-check-square"></i>
+              <span class="font-mono">Complete All Tasks</span>
+            </div>
+
+            <div class="context-menu-item" @click="exportActiveWorkspace(); contextMenu.show = false">
+              <i class="ph ph-export"></i>
+              <span class="font-mono">Export Template</span>
+            </div>
+
+            <div class="context-menu-item text-danger border-t theme-border mt-1 pt-1.5"
+              @click="deleteWorkspace(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-trash"></i>
+              <span class="font-mono">Delete Workspace</span>
+            </div>
+          </div>
+        </template>
+
+        <!-- Group Actions -->
+        <template x-if="contextMenu.type === 'group'">
+          <div class="flex flex-col">
+            <div
+              class="px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-600 border-b theme-border mb-1 font-mono">
+              Column Actions</div>
+
+            <div class="context-menu-item" @click="renameGroup(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-pencil-simple"></i>
+              <span class="font-mono">Rename Column</span>
+            </div>
+
+            <div class="context-menu-item"
+              @click="shiftGroupOrder(contextMenu.targetId, 'left'); contextMenu.show = false">
+              <i class="ph ph-arrow-left"></i>
+              <span class="font-mono">Move Left</span>
+            </div>
+
+            <div class="context-menu-item"
+              @click="shiftGroupOrder(contextMenu.targetId, 'right'); contextMenu.show = false">
+              <i class="ph ph-arrow-right"></i>
+              <span class="font-mono">Move Right</span>
+            </div>
+
+            <div class="context-menu-item"
+              @click="clearDoneTasksInGroup(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-check-square-offset"></i>
+              <span class="font-mono">Clear Completed Tasks</span>
+            </div>
+
+            <div class="context-menu-item"
+              @click="completeAllGroupTasks(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-checks"></i>
+              <span class="font-mono">Lock All Done</span>
+            </div>
+
+            <div class="context-menu-item text-danger border-t theme-border mt-1 pt-1.5"
+              @click="deleteGroup(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-minus-circle"></i>
+              <span class="font-mono">Delete Column</span>
+            </div>
+          </div>
+        </template>
+
+        <!-- Task Actions -->
+        <template x-if="contextMenu.type === 'task'">
+          <div class="flex flex-col" x-data="{ task: tasks.find(t => t.id === contextMenu.targetId) }">
+            <div
+              class="px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-600 border-b theme-border mb-1 font-mono">
+              Task Actions</div>
+
+            <div class="context-menu-item" @click="editingTaskId = contextMenu.targetId; contextMenu.show = false">
+              <i class="ph ph-eye"></i>
+              <span class="font-mono">Edit Details</span>
+            </div>
+
+            <div class="context-menu-item" @click="cloneTask(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-copy"></i>
+              <span class="font-mono">Duplicate Task</span>
+            </div>
+
+            <div class="context-menu-item" @click="toggleTaskDone(task); contextMenu.show = false">
+              <i class="ph" :class="task?.done ? 'ph-square' : 'ph-check-square'"></i>
+              <span class="font-mono" x-text="task?.done ? 'Mark Active' : 'Mark Completed'"></span>
+            </div>
+
+            <!-- Priority Nesting inside Context Menu -->
+            <div class="border-t border-b theme-border my-1 py-1">
+              <div
+                class="px-3 py-1 text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest font-mono">
+                Set Priority</div>
+              <div class="flex px-2 justify-between gap-1 mt-1">
+                <button @click="setTaskPriority(contextMenu.targetId, 'low'); contextMenu.show = false"
+                  class="py-0.5 px-1.5 text-[9px] theme-radius hover:bg-neutral-800 border theme-border font-mono">Low</button>
+                <button @click="setTaskPriority(contextMenu.targetId, 'medium'); contextMenu.show = false"
+                  class="py-0.5 px-1.5 text-[9px] theme-radius hover:bg-neutral-800 border theme-border font-mono text-amber-500">Med</button>
+                <button @click="setTaskPriority(contextMenu.targetId, 'high'); contextMenu.show = false"
+                  class="py-0.5 px-1.5 text-[9px] theme-radius hover:bg-neutral-800 border theme-border font-mono text-orange-500">Hi</button>
+                <button @click="setTaskPriority(contextMenu.targetId, 'urgent'); contextMenu.show = false"
+                  class="py-0.5 px-1.5 text-[9px] theme-radius hover:bg-neutral-800 border theme-border font-mono text-red-500">Urg</button>
+              </div>
+            </div>
+
+            <!-- Port group moves dynamic list -->
+            <div
+              class="px-3 py-1 text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest font-mono mb-1">
+              Transfer Column</div>
+            <template x-for="g in activeWorkspace.groups" :key="g.id">
+              <button x-show="g.id !== contextMenu.targetExtra"
+                @click="moveTaskGroup(contextMenu.targetId, g.id); contextMenu.show = false"
+                class="context-menu-item py-1 pl-4 text-left font-mono truncate text-[10px] w-full">
+                → <span x-text="g.name"></span>
+              </button>
+            </template>
+
+            <!-- Move Task to Workspace entirely! -->
+            <div
+              class="px-3 py-1 text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest font-mono mb-1 border-t theme-border pt-1">
+              Move Workspace</div>
+            <div class="max-h-24 overflow-y-auto custom-scroll w-full">
+              <template x-for="ws in workspaces" :key="ws.id">
+                <button x-show="ws.id !== activeWorkspaceId"
+                  @click="moveTaskToWorkspace(contextMenu.targetId, ws.id); contextMenu.show = false"
+                  class="context-menu-item py-1 pl-4 text-left font-mono truncate text-[10px] w-full block">
+                  🚀 <span x-text="ws.name"></span>
+                </button>
+              </template>
+            </div>
+
+            <div class="context-menu-item text-danger border-t theme-border mt-1 pt-1"
+              @click="deleteTask(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-trash"></i>
+              <span class="font-mono">Delete Task</span>
+            </div>
+          </div>
+        </template>
+
+        <!-- Note Actions -->
+        <template x-if="contextMenu.type === 'note'">
+          <div class="flex flex-col" x-data="{ note: notes.find(n => n.id === contextMenu.targetId) }">
+            <div
+              class="px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-600 border-b theme-border mb-1 font-mono">
+              Document Actions</div>
+
+            <div class="context-menu-item" @click="togglePin(note); contextMenu.show = false">
+              <i class="ph" :class="note?.isPinned ? 'ph-push-pin-slash' : 'ph-push-pin'"></i>
+              <span class="font-mono" x-text="note?.isPinned ? 'Unpin Document' : 'Pin Document'"></span>
+            </div>
+
+            <div class="context-menu-item" @click="cloneNote(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-copy"></i>
+              <span class="font-mono">Duplicate Note</span>
+            </div>
+
+            <!-- Relocate space entirely! -->
+            <div
+              class="px-3 py-1 text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest font-mono mb-1 border-t theme-border pt-1">
+              Relocate Workspace</div>
+            <div class="max-h-24 overflow-y-auto custom-scroll w-full">
+              <template x-for="ws in workspaces" :key="ws.id">
+                <button x-show="ws.id !== activeWorkspaceId"
+                  @click="moveNoteToWorkspace(contextMenu.targetId, ws.id); contextMenu.show = false"
+                  class="context-menu-item py-1 pl-4 text-left font-mono truncate text-[10px] w-full block">
+                  📁 <span x-text="ws.name"></span>
+                </button>
+              </template>
+            </div>
+
+            <div class="context-menu-item text-danger border-t theme-border mt-1 pt-1.5"
+              @click="deleteNote(contextMenu.targetId); contextMenu.show = false">
+              <i class="ph ph-trash"></i>
+              <span class="font-mono">Delete Document</span>
+            </div>
+          </div>
+        </template>
+
+        <!-- Global Page / Workspace Canvas Actions -->
+        <template x-if="contextMenu.type === 'global'">
+          <div class="flex flex-col">
+            <div
+              class="px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-600 border-b theme-border mb-1 font-mono">
+              Canvas Shortcuts</div>
+            <div class="context-menu-item" @click="openNewWorkspaceModal(); contextMenu.show = false">
+              <i class="ph ph-folder-plus"></i>
+              <span class="font-mono">Create Workspace</span>
+            </div>
+            <template x-if="hasAnyWorkspace()">
+              <div class="flex flex-col">
+                <div class="context-menu-item" @click="createNewNote(); contextMenu.show = false">
+                  <i class="ph ph-note"></i>
+                  <span class="font-mono">Add New Document</span>
+                </div>
+                <div class="context-menu-item" @click="exportActiveWorkspace(); contextMenu.show = false">
+                  <i class="ph ph-export"></i>
+                  <span class="font-mono">Export Active Space</span>
+                </div>
+              </div>
+            </template>
+            <template x-if="!hasAnyWorkspace()">
+              <div class="px-3 py-2 text-[10px] theme-text-mute border-b theme-border font-mono">
+                Add/create actions are locked until a workspace exists.
+              </div>
+            </template>
+            <!-- Terminal system session status indicators -->
+            <template x-if="auth.isAuthenticated">
+              <div class="flex flex-col border-t theme-border mt-1 pt-1">
+                <div class="context-menu-item" @click="openAccountManager('profile'); contextMenu.show = false">
+                  <i class="ph ph-user-circle"></i>
+                  <span class="font-mono">Account Center</span>
+                </div>
+                <div class="context-menu-item" @click="forgetThisDevice(); contextMenu.show = false">
+                  <i class="ph ph-device-mobile"></i>
+                  <span class="font-mono">Forget This Device</span>
+                </div>
+                <div class="context-menu-item" @click="logoutAllTrustedDevices(); contextMenu.show = false">
+                  <i class="ph ph-shield-slash"></i>
+                  <span class="font-mono">Log Out Of All Devices</span>
+                </div>
+                <div class="context-menu-item text-danger" @click="logoutUser(); contextMenu.show = false">
+                  <i class="ph ph-sign-out"></i>
+                  <span class="font-mono">Secure Log Out (<span x-text="auth.username"></span>)</span>
+                </div>
+              </div>
+            </template>
+            <!-- Theme shifts quick selections -->
+            <div class="border-t theme-border mt-1 py-1">
+              <div
+                class="px-3 py-1 text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest font-mono">
+                Alter Theme</div>
+              <button @click="currentTheme = 'vercel-light'; contextMenu.show = false"
+                class="context-menu-item py-1 text-[10px] w-full">
+                <i class="ph ph-sun"></i>
+                <span class="font-mono">Vercel Light</span>
+              </button>
+              <button @click="currentTheme = 'vercel-dark'; contextMenu.show = false"
+                class="context-menu-item py-1 text-[10px] w-full">
+                <i class="ph ph-moon"></i>
+                <span class="font-mono">Vercel Dark</span>
+              </button>
+              <button @click="currentTheme = 'system24'; contextMenu.show = false"
+                class="context-menu-item py-1 text-[10px] w-full">
+                <i class="ph ph-terminal-window"></i>
+                <span class="font-mono">System24</span>
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+
+    </div>
+
+    <!-- SECURE GATEWAY / USER SYSTEM LOGIN & REGISTRATION FULL-SCREEN SCREEN OVERLAY -->
+    <div x-show="auth.ready && !auth.isAuthenticated" x-cloak style="display: none;"
+      class="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 overflow-y-auto p-4 transition-all duration-300">
+
+      <!-- Monospace Grid Scanline Overlay (Matches system24 theme context) -->
+      <div
+        class="absolute inset-0 pointer-events-none opacity-20 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] bg-[size:100%_4px,3px_100%]">
+      </div>
+
+      <div
+        class="relative w-full max-w-md theme-bg-card border theme-border shadow-2xl rounded-xl overflow-hidden p-8 flex flex-col gap-6 scale-95 transition-all duration-300">
+
+        <!-- Animated border line matching standard style themes -->
+        <div class="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-blue-500 via-[#39ff14] to-purple-600">
+        </div>
+
+        <!-- OS Header branding -->
+        <div class="flex flex-col items-center text-center gap-2 mt-2">
+          <div class="w-14 h-14 rounded-xl border theme-border flex items-center justify-center shadow-lg bg-zinc-950">
+            <svg class="w-9 h-9" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M120 260 L200 340 L380 160" stroke="#39ff14" stroke-width="40" stroke-linecap="round"
+                stroke-linejoin="round" />
+              <line x1="240" y1="360" x2="380" y2="360" stroke="#00f0ff" stroke-width="32" stroke-linecap="round" />
+            </svg>
+          </div>
+          <h1 class="text-xl font-bold tracking-tight glow-text font-mono uppercase mt-2">NOTES & TASKS OS</h1>
+          <p class="text-xs theme-text-mute font-mono text-zinc-400 leading-relaxed max-w-xs">Secure private
+            environment. Log in or create a standalone account to sync database files.</p>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <div class="flex border-b theme-border font-mono text-xs" x-show="auth.activeTab !== 'verify'">
+          <button @click="auth.activeTab = 'login'; auth.errorMessage = ''"
+            class="flex-1 py-2 text-center font-bold tracking-wider uppercase border-b-2 transition duration-200"
+            :class="auth.activeTab === 'login' ? 'border-[#39ff14] theme-text-main font-extrabold' : 'border-transparent theme-text-mute hover:text-white'">
+            LOG IN
+          </button>
+          <button @click="auth.activeTab = 'register'; auth.errorMessage = ''"
+            class="flex-1 py-2 text-center font-bold tracking-wider uppercase border-b-2 transition duration-200"
+            :class="auth.activeTab === 'register' ? 'border-[#39ff14] theme-text-main font-extrabold' : 'border-transparent theme-text-mute hover:text-white'">
+            SIGN UP
+          </button>
+        </div>
+
+        <!-- Inner Error messages -->
+        <div x-show="auth.errorMessage" style="display: none;"
+          class="bg-red-500/10 border border-red-500/30 text-red-400 font-mono text-[11px] p-3 rounded-lg flex items-start gap-2.5">
+          <i class="ph-bold ph-warning text-sm mt-0.5 shrink-0 text-red-500"></i>
+          <span x-text="auth.errorMessage"></span>
+        </div>
+
+        <!-- TABS SCREEN: LOGIN -->
+        <form x-show="auth.activeTab === 'login'" @submit.prevent="submitLogin()" class="flex flex-col gap-4">
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono uppercase tracking-wider text-zinc-400">Username or
+              Email</label>
+            <div class="relative">
+              <i class="ph ph-user absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm"></i>
+              <input type="text" x-model="auth.inputs.identity" required placeholder="admin@domain.com or admin123"
+                class="w-full theme-bg-panel border theme-border rounded-lg py-2 pl-9 pr-4 text-xs theme-text-main focus:outline-none focus:border-zinc-500 font-mono" />
+            </div>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono uppercase tracking-wider text-zinc-400">Security
+              Password</label>
+            <div class="relative">
+              <i class="ph ph-lock absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm"></i>
+              <input type="password" x-model="auth.inputs.password" required placeholder="••••••••"
+                class="w-full theme-bg-panel border theme-border rounded-lg py-2 pl-9 pr-4 text-xs theme-text-main focus:outline-none focus:border-zinc-500 font-mono" />
+            </div>
+          </div>
+          <button type="submit" :disabled="auth.isLoading"
+            class="w-full mt-2 bg-zinc-100 hover:bg-white text-zinc-950 font-mono font-bold py-2.5 rounded-lg text-xs leading-none uppercase tracking-widest flex items-center justify-center gap-2 duration-150 transition disabled:opacity-50">
+            <i x-show="auth.isLoading" class="ph ph-circle-notch animate-spin text-sm"></i>
+            <span x-text="auth.isLoading ? 'PROCESSING...' : 'INITIALIZE SYSTEM'"></span>
+          </button>
+        </form>
+
+        <!-- TABS SCREEN: REGISTER -->
+        <form x-show="auth.activeTab === 'register'" @submit.prevent="submitRegister()" class="flex flex-col gap-4">
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono uppercase tracking-wider text-zinc-400">System
+              Username</label>
+            <div class="relative">
+              <i class="ph ph-terminal-window absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm"></i>
+              <input type="text" x-model="auth.inputs.username" required placeholder="neo_matrix"
+                pattern="^[a-zA-Z0-9_]{3,20}$" title="3-20 characters, letters/numbers/underscores only."
+                class="w-full theme-bg-panel border theme-border rounded-lg py-2 pl-9 pr-4 text-xs theme-text-main focus:outline-none focus:border-zinc-500 font-mono" />
+            </div>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono uppercase tracking-wider text-zinc-400">Electronic
+              Mail</label>
+            <div class="relative">
+              <i class="ph ph-envelope absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm"></i>
+              <input type="email" x-model="auth.inputs.email" required placeholder="trinity@nebulate.com"
+                class="w-full theme-bg-panel border theme-border rounded-lg py-2 pl-9 pr-4 text-xs theme-text-main focus:outline-none focus:border-zinc-500 font-mono" />
+            </div>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono uppercase tracking-wider text-zinc-400">Security
+              Password</label>
+            <div class="relative">
+              <i class="ph ph-lock absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm"></i>
+              <input type="password" x-model="auth.inputs.password" required placeholder="••••••••" minlength="6"
+                class="w-full theme-bg-panel border theme-border rounded-lg py-2 pl-9 pr-4 text-xs theme-text-main focus:outline-none focus:border-zinc-500 font-mono" />
+            </div>
+          </div>
+          <button type="submit" :disabled="auth.isLoading"
+            class="w-full mt-2 bg-[#39ff14] hover:bg-[#39ff14]/90 text-black font-mono font-bold py-2.5 rounded-lg text-xs leading-none uppercase tracking-widest flex items-center justify-center gap-2 duration-150 transition disabled:opacity-50">
+            <i x-show="auth.isLoading" class="ph ph-circle-notch animate-spin text-sm"></i>
+            <span x-text="auth.isLoading ? 'GENERATING...' : 'CREATE SECURE ACCOUNT'"></span>
+          </button>
+        </form>
+
+        <!-- TABS SCREEN: VERIFICATION CODE -->
+        <form x-show="auth.activeTab === 'verify'" @submit.prevent="submitVerify()" class="flex flex-col gap-4">
+          <div class="bg-[#39ff14]/15 border border-[#39ff14]/30 rounded-lg p-3 flex items-start gap-2.5">
+            <i class="ph-bold ph-chats-teardrop text-[#39ff14] text-base shrink-0 mt-0.5"></i>
+            <div class="flex flex-col gap-0.5">
+              <h5 class="text-xs font-bold font-mono text-[#39ff14]">ELECTRONIC HANDSHAKED</h5>
+              <p class="text-[10px] theme-text-sub font-mono leading-relaxed"
+                x-text="auth.verifyReason === 'login' ? 'Please complete the verification loop to authenticate session.' : 'We have generated a 6-digit confirmation code. Check your inbox.'">
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <label class="text-[10px] font-bold font-mono uppercase tracking-wider text-[#39ff14]">Input 6-Digit System
+              PIN</label>
+            <div class="relative">
+              <i class="ph ph-key-return absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm"></i>
+              <input type="text" x-model="auth.inputs.code" required placeholder="123456" maxlength="6" pattern="\d{6}"
+                class="w-full bg-[#121214] border border-[#39ff14]/40 text-[#39ff14] placeholder-[#39ff14]/30 rounded-lg py-3.5 pl-10 pr-4 text-center tracking-[12px] text-lg font-bold focus:outline-none focus:ring-1 focus:ring-[#39ff14]/30 font-mono shadow-[0_0_12px_rgba(57,255,20,0.1)]" />
+            </div>
+          </div>
+
+          <button type="submit" :disabled="auth.isLoading"
+            class="w-full mt-2 bg-[#39ff14] hover:bg-[#39ff14]/90 text-black font-mono font-bold py-2.5 rounded-lg text-xs leading-none uppercase tracking-widest flex items-center justify-center gap-2 duration-150 transition disabled:opacity-50 shadow-[0_0_15px_rgba(57,255,20,0.2)]">
+            <i x-show="auth.isLoading" class="ph ph-circle-notch animate-spin text-sm"></i>
+            <span x-text="auth.isLoading ? 'VERIFYING...' : 'AUTHORIZE PROTOCOL'"></span>
+          </button>
+
+          <button type="button" @click="auth.activeTab = 'login'; auth.errorMessage = ''; auth.inputs.code = ''"
+            class="w-full text-center font-mono text-[10px] uppercase text-zinc-500 hover:text-zinc-300 transition duration-150">
+            Cancel and Return
+          </button>
+        </form>
+
+        <div class="flex items-center justify-center gap-1 mt-1">
+          <i class="ph ph-shield-check text-zinc-600 text-xs mt-0.5"></i>
+          <span class="text-[9px] font-mono text-zinc-600 uppercase tracking-widest">TLS 1.3 / AES-256 SESSION
+            LOCK</span>
+        </div>
+
+      </div>
+    </div>
+
+</html>
