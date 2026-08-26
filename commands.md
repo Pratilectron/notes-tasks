@@ -56,14 +56,18 @@ docker exec php83 php -v
 Run this **after finishing any project edit** so `php83` and nginx see the latest code:
 
 ```bash
-rsync -av --exclude='.venv' --exclude='node_modules' --exclude='.git' "/Users/topnotch/Desktop/SystemOS/Notes&Tasks/" "/Users/topnotch/codnetwork/dev/notes-tasks/"
+rsync -av --exclude='.venv' --exclude='node_modules' --exclude='.git' --exclude='/vendor/' \
+  "/Users/topnotch/Desktop/SystemOS/Notes&Tasks/" \
+  "/Users/topnotch/codnetwork/dev/notes-tasks/"
 ```
 
-If vendor scripts fail to load (`phosphor.js`, `tailwind.js`, `quill.js`, `alpine.js`), confirm the folder exists in the deploy path:
+`--exclude='/vendor/'` skips only the **root** Composer directory so Workerman stays installed on the Docker mount. Frontend libs live in `assets/vendor/` and **are** synced.
+
+If vendor scripts fail to load (`phosphor.js`, `tailwind.js`, `quill.js`, `alpine.js`), confirm `assets/vendor/` exists in the deploy path:
 
 ```bash
-ls -la "/Users/topnotch/codnetwork/dev/notes-tasks/vendor/"
-docker exec php83 ls -la /var/dev/notes-tasks/vendor/
+ls -la "/Users/topnotch/codnetwork/dev/notes-tasks/assets/vendor/"
+docker exec php83 ls -la /var/dev/notes-tasks/assets/vendor/
 ```
 
 `.env` lives in the Desktop workspace and is synced with the rest of the project.
@@ -95,7 +99,7 @@ docker exec php83 bash -lc 'cd /var/dev/notes-tasks && php realtime-server.php s
 docker exec php83 bash -lc 'cd /var/dev/notes-tasks && php realtime-server.php restart -d'
 docker exec php83 bash -lc 'cd /var/dev/notes-tasks && php realtime-server.php status'
 docker exec php83 bash -lc 'cd /var/dev/notes-tasks && php realtime-server.php stop'
-docker exec php83 bash -lc 'cd /var/dev/notes-tasks && php test-realtime.php'
+docker exec php83 bash -lc 'cd /var/dev/notes-tasks && php bin/test-realtime.php'
 ```
 
 ### Factory reset (wipe all users + data, seed superadmin)
@@ -103,20 +107,20 @@ docker exec php83 bash -lc 'cd /var/dev/notes-tasks && php test-realtime.php'
 **Deletes everything** in SQLite (`data/app.sqlite`) and legacy `users.json`, then creates one verified superadmin.
 
 ```bash
-docker exec php83 php /var/dev/notes-tasks/reset-install.php --confirm
+docker exec php83 php /var/dev/notes-tasks/bin/reset-install.php --confirm
 ```
 
 Optional credentials:
 
 ```bash
-docker exec php83 php /var/dev/notes-tasks/reset-install.php --confirm \
+docker exec php83 php /var/dev/notes-tasks/bin/reset-install.php --confirm \
   --username=admin --email=pratilectron@gmail.com --password='YourPassword'
 ```
 
 Default after reset: `admin` / `pratilectron@gmail.com` / `Admin2026!` — use login code `246810` before first login attempt, or after login run `--show-code` if email does not arrive.
 
 ```bash
-docker exec php83 php /var/dev/notes-tasks/reset-install.php --show-code
+docker exec php83 php /var/dev/notes-tasks/bin/reset-install.php --show-code
 ```
 
 Clear browser localStorage or use **Settings → System cleanup** for a blank local workspace.

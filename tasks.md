@@ -24,9 +24,9 @@ Use this file as the **organized backlog**. Implementation status lives in `all_
 
 ### P0 — correctness / ops
 
-- [ ] **Login verification UX** — Password login always mints a new EmailJS code and overwrites CLI-seeded `temp_code`. After `reset-install.php`, users must `--show-code` *after* submitting login (or wait for email). Options: surface the code in a safe local-dev path, or skip email in a `DEV_LOGIN_CODE` mode.
-- [ ] **Composer vs frontend `vendor/`** — `composer install` writes Workerman into the same `vendor/` as alpine/quill/tailwind. Document layout (or split `php-vendor/` vs `vendor/`) so a future install cannot clobber frontend files.
-- [ ] **Keep Docker `vendor/` in sync** — Frontend JS 404s if rsync skips `vendor/`. Treat vendor rsync as required in every deploy (already noted in `commands.md`).
+- [ ] **Login verification UX** — Password login always mints a new EmailJS code and overwrites CLI-seeded `temp_code`. After `php bin/reset-install.php --confirm`, users must `--show-code` *after* submitting login (or wait for email). Options: surface the code in a safe local-dev path, or skip email in a `DEV_LOGIN_CODE` mode.
+- [x] **Composer vs frontend `vendor/`** — Frontend libs are in `assets/vendor/`; Composer uses gitignored `/vendor/`.
+- [ ] **Keep Docker `assets/vendor/` in sync** — Frontend JS 404s if rsync skips that folder. Confirm `assets/vendor/` exists on the deploy path after sync.
 
 ### P1 — sync & editors
 
@@ -37,7 +37,7 @@ Use this file as the **organized backlog**. Implementation status lives in `all_
 
 ### P2 — product polish
 
-- [ ] **Tailwind Play CDN warning** — `vendor/tailwind.js` logs “should not be used in production”. Build a static CSS (PostCSS/CLI) and drop the runtime compiler.
+- [ ] **Tailwind Play CDN warning** — `assets/vendor/tailwind.js` logs “should not be used in production”. Build a static CSS (PostCSS/CLI) and drop the runtime compiler.
 - [ ] **Google Fonts CDN** — `style.css` `@import` from Google; offline PWA may flash fallback fonts. Self-host Inter + Fira Code or drop the import.
 - [ ] **HTTP local** — Password fields on `http://notes-tasks.local`. Optional mkcert + HTTPS vhost (independent of PWA).
 - [ ] **Service worker** — Vendor scripts still cache-first (stale-while-revalidate). Bump `CACHE_NAME` whenever vendored JS/CSS changes, or network-first those too.
@@ -60,6 +60,7 @@ Use this file as the **organized backlog**. Implementation status lives in `all_
 - [x] SW v6 network-first `app.js` / `index.html`
 - [x] Factory reset CLI + seed superadmin
 - [x] Public GitHub repo + README/license
+- [x] Split frontend `assets/vendor/` from Composer `/vendor/`
 
 ---
 
@@ -67,7 +68,7 @@ Use this file as the **organized backlog**. Implementation status lives in `all_
 
 1. Login-code / local-dev verify path (P0)
 2. Task `updatedAt` + signature completeness (P1)
-3. Document or split Composer `vendor/` (P0)
+3. ~~Document or split Composer `vendor/`~~ (done: `assets/vendor/` vs Composer `/vendor/`)
 4. Tailwind static build (P2) when you want a clean console
 5. Only then: Phase 2 collaboration
 
@@ -304,7 +305,7 @@ Extend websocket message protocol and server routes for:
    - add invite modal(s)
    - add direct/workspace chat UI
    - add co-buddy panel and request inbox UI
-4. schema.sql
+4. sql/schema.sql
    - add all mysql table definitions and indexes for new entities
 5. realtime-server.php
    - add room channels for conversations/workspaces

@@ -43,7 +43,7 @@ function load_env()
 }
 
 $env = load_env();
-require_once __DIR__ . '/realtime-lib.php';
+require_once __DIR__ . '/lib/realtime-lib.php';
 
 // Paths config
 define('DATA_DIR', __DIR__ . '/data');

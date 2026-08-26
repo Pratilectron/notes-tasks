@@ -116,7 +116,7 @@ Proxy `/realtime-ws` to Workerman port `2346` in production (see `commands.md` f
 Factory reset + superadmin seed (dev):
 
 ```bash
-php reset-install.php --confirm
+php bin/reset-install.php --confirm
 ```
 
 Default credentials are printed by the script. Change the password after first login.
@@ -125,16 +125,17 @@ Default credentials are printed by the script. Change the password after first l
 
 ```
 notes-tasks/
-├── index.html          # App shell (Alpine templates)
-├── app.js              # Client state, sync, editors
-├── api.php             # Auth, admin, state API
-├── realtime-server.php # Workerman WebSocket server
-├── realtime-lib.php    # Tokens + internal publish
-├── schema.sql          # MySQL reference schema
-├── sw.js               # PWA service worker
-├── vendor/             # Alpine, Quill, Tailwind, Phosphor (vendored)
-├── data/               # SQLite DB + logs (runtime, gitignored)
-└── reset-install.php   # CLI factory reset
+├── index.html            # App shell (Alpine templates) — web root
+├── app.js                # Client state, sync, editors
+├── api.php               # Auth, admin, state API
+├── realtime-server.php   # Workerman WebSocket daemon
+├── sw.js / style.css / manifest.json / icons
+├── assets/vendor/        # Alpine, Quill, Tailwind, Phosphor (committed)
+├── lib/realtime-lib.php  # Tokens + internal publish
+├── bin/                  # CLI: reset-install, test-realtime, update_phosphor
+├── sql/schema.sql        # MySQL reference schema
+├── vendor/               # Composer PHP deps (gitignored; run composer install)
+└── data/                 # SQLite DB + logs (runtime, gitignored)
 ```
 
 ## Configuration

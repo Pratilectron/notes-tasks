@@ -4,9 +4,13 @@
  * Shared realtime helpers for api.php and realtime-server.php
  */
 
+if (!defined('NOTES_TASKS_ROOT')) {
+    define('NOTES_TASKS_ROOT', dirname(__DIR__));
+}
+
 function realtime_load_env()
 {
-    $env_file = __DIR__ . '/.env';
+    $env_file = NOTES_TASKS_ROOT . '/.env';
     if (!file_exists($env_file)) {
         return [];
     }

@@ -4,8 +4,8 @@
  * CLI-only factory reset: wipe all users/workspace data and seed one superadmin.
  *
  * Usage:
- *   php reset-install.php --confirm
- *   php reset-install.php --confirm --username=admin --email=admin@local.test --password='YourPass123'
+ *   php bin/reset-install.php --confirm
+ *   php bin/reset-install.php --confirm --username=admin --email=admin@local.test --password='YourPass123'
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-define('DATA_DIR', __DIR__ . '/data');
+define('DATA_DIR', dirname(__DIR__) . '/data');
 define('SQLITE_DB_FILE', DATA_DIR . '/app.sqlite');
 define('USERS_FILE', DATA_DIR . '/users.json');
 
@@ -42,8 +42,8 @@ if (isset($options['show-code'])) {
 
 if (!isset($options['confirm'])) {
     fwrite(STDERR, "Refusing to run without --confirm (this deletes all users and workspace data).\n");
-    fwrite(STDERR, "Usage: php reset-install.php --confirm [--username=admin] [--email=pratilectron@gmail.com] [--password=Admin2026!]\n");
-    fwrite(STDERR, "       php reset-install.php --show-code [--username=admin]\n");
+    fwrite(STDERR, "Usage: php bin/reset-install.php --confirm [--username=admin] [--email=pratilectron@gmail.com] [--password=Admin2026!]\n");
+    fwrite(STDERR, "       php bin/reset-install.php --show-code [--username=admin]\n");
     exit(1);
 }
 

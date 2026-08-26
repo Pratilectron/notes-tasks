@@ -2,7 +2,7 @@
 set -e
 
 # Target directory
-BASE_DIR="vendor/phosphor"
+BASE_DIR="assets/vendor/phosphor"
 
 echo "Rebuilding and updating Phosphor Icons Local Cache..."
 

@@ -10,7 +10,7 @@
  */
 
 require_once __DIR__ . '/vendor/autoload.php';
-require_once __DIR__ . '/realtime-lib.php';
+require_once __DIR__ . '/lib/realtime-lib.php';
 
 use Channel\Client as ChannelClient;
 use Channel\Server as ChannelServer;

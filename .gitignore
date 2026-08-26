@@ -29,5 +29,5 @@ workerman.*.pid
 # Netlify local
 .netlify/
 
-# Keep frontend assets in ./vendor/ (alpine, quill, etc.) — do not ignore that folder.
-# PHP deps from `composer install` land in ./vendor/ too; commit lock file, run install on deploy.
+# Composer PHP packages (Workerman). Frontend libs live in assets/vendor/ (committed).
+/vendor/

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'notes-tasks-os-v6';
+const CACHE_NAME = 'notes-tasks-os-v7';
 
 // All critical files required for complete offline operation
 const INITIAL_ASSETS = [
@@ -9,23 +9,23 @@ const INITIAL_ASSETS = [
     './manifest.json',
     './icon.svg',
     './icon-maskable.svg',
-    './vendor/quill.js',
-    './vendor/quill.snow.css',
-    './vendor/alpine.js',
-    './vendor/tailwind.js',
-    './vendor/phosphor.js',
-    './vendor/phosphor/fill/style.css',
-    './vendor/phosphor/fill/Phosphor-Fill.woff2',
-    './vendor/phosphor/duotone/style.css',
-    './vendor/phosphor/duotone/Phosphor-Duotone.woff2',
-    './vendor/phosphor/thin/style.css',
-    './vendor/phosphor/thin/Phosphor-Thin.woff2',
-    './vendor/phosphor/bold/style.css',
-    './vendor/phosphor/bold/Phosphor-Bold.woff2',
-    './vendor/phosphor/light/style.css',
-    './vendor/phosphor/light/Phosphor-Light.woff2',
-    './vendor/phosphor/regular/style.css',
-    './vendor/phosphor/regular/Phosphor.woff2'
+    './assets/vendor/quill.js',
+    './assets/vendor/quill.snow.css',
+    './assets/vendor/alpine.js',
+    './assets/vendor/tailwind.js',
+    './assets/vendor/phosphor.js',
+    './assets/vendor/phosphor/fill/style.css',
+    './assets/vendor/phosphor/fill/Phosphor-Fill.woff2',
+    './assets/vendor/phosphor/duotone/style.css',
+    './assets/vendor/phosphor/duotone/Phosphor-Duotone.woff2',
+    './assets/vendor/phosphor/thin/style.css',
+    './assets/vendor/phosphor/thin/Phosphor-Thin.woff2',
+    './assets/vendor/phosphor/bold/style.css',
+    './assets/vendor/phosphor/bold/Phosphor-Bold.woff2',
+    './assets/vendor/phosphor/light/style.css',
+    './assets/vendor/phosphor/light/Phosphor-Light.woff2',
+    './assets/vendor/phosphor/regular/style.css',
+    './assets/vendor/phosphor/regular/Phosphor.woff2'
 ];
 
 // Perform install & cache the initial static assets
@@ -72,7 +72,7 @@ self.addEventListener('fetch', (event) => {
 
     // Filter requests to our own origin / standard protocol assets matching extension goals
     // Always fetch fresh app shell scripts; stale JS breaks Alpine/Quill sync.
-    const isAppShellScript = url.pathname.endsWith('/app.js') || url.pathname.endsWith('/index.html');
+    const isAppShellScript = url.pathname.endsWith('/app.js') || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/sw.js');
 
     if (url.origin === self.location.origin) {
         event.respondWith(

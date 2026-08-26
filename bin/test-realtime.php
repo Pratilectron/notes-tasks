@@ -2,10 +2,10 @@
 
 /**
  * One-off realtime smoke test. Run inside php83:
- * php test-realtime.php
+ * php bin/test-realtime.php
  */
 
-require_once __DIR__ . '/realtime-lib.php';
+require_once dirname(__DIR__) . '/lib/realtime-lib.php';
 
 function ws_send_masked($fp, string $payload): void
 {

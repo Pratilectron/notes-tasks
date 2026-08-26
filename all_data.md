@@ -13,11 +13,11 @@
 
 | Layer | Tech |
 |-------|------|
-| Frontend | Alpine.js, Tailwind Play CDN (`vendor/tailwind.js`), Quill, Phosphor icons |
+| Frontend | Alpine.js, Tailwind Play CDN (`assets/vendor/tailwind.js`), Quill, Phosphor icons |
 | Backend | PHP 8.x (`api.php`) session auth + JSON API |
 | Storage | SQLite default (`data/app.sqlite`) or MySQL (superadmin / env) |
 | Realtime | Workerman WS (`realtime-server.php`) + Channel IPC + `get_state_meta` polling |
-| PWA | `manifest.json`, `sw.js` cache `notes-tasks-os-v6` |
+| PWA | `manifest.json`, `sw.js` cache `notes-tasks-os-v7` |
 | Git | https://github.com/Pratilectron/notes-tasks (`main`, SSH host `github-personal`) |
 
 **Edit here:** `/Users/topnotch/Desktop/SystemOS/Notes&Tasks`  
@@ -32,28 +32,32 @@ This is **not** a Netlify-primary app. PHP + nginx in Docker is the running stac
 ## File map
 
 ```
-index.html              UI shell (Alpine templates)
+index.html              UI shell (Alpine templates) — stays at nginx web root
 app.js                  All client logic (~3590 lines, single Alpine store)
 api.php                 JSON API (auth, admin, state, realtime config)
 style.css               Theme tokens + components; Google Fonts CDN import
-schema.sql              MySQL reference (includes unused collaboration tables)
 sw.js                   Service worker (network-first app.js/index.html)
 manifest.json           PWA manifest
 realtime-server.php     Workerman WS :2346 + HTTP publish :2347 + Channel :2206
-realtime-lib.php        Token HMAC, notify, public WS URL
-test-realtime.php       Smoke test
-reset-install.php       CLI factory reset + seed superadmin
+lib/realtime-lib.php    Token HMAC, notify, config (`NOTES_TASKS_ROOT`)
+bin/reset-install.php   CLI factory reset + seed superadmin
+bin/test-realtime.php   Smoke test
+bin/update_phosphor.sh  Refresh Phosphor font cache
+sql/schema.sql          MySQL reference (includes unused collaboration tables)
+assets/vendor/          Alpine, Quill, Tailwind, Phosphor (committed)
 composer.json           workerman/workerman + workerman/channel
-vendor/                 Frontend JS/CSS (committed) + Composer PHP deps after install
+vendor/                 Composer PHP packages only (gitignored)
 data/                   Runtime DB, logs, storage config (gitignored content)
 .env                    Secrets (not in git); copy from .env.example
 README.md / LICENSE / SECURITY.md / CONTRIBUTING.md
 commands.md             Dev/deploy commands
+local_note.md           Agent/dev architecture (this project’s ops/API/DB)
+design.md               UI tokens, layout, views
 all_data.md             This file
 tasks.md                Backlog + deferred collaboration spec
 ```
 
-CLI: `php reset-install.php --confirm` / `--show-code`.
+CLI: `php bin/reset-install.php --confirm` / `--show-code`.
 
 ---
 
@@ -284,7 +288,7 @@ Protection:
 - Built-in template gallery
 - Full local backup size shown (`getStorageSize`)
 - Cleanup modal: local keys and/or remote `purge_state`
-- `reset-install.php`: wipe SQLite + seed verified superadmin (CLI only)
+- `bin/reset-install.php`: wipe SQLite + seed verified superadmin (CLI only)
 
 ---
 
@@ -317,10 +321,10 @@ Navigation timing load ms, JS heap MB (Chrome), DOM node count, resource count.
 | SSE fallback | **Not implemented** — WS then polling only |
 | Native relational task/note/workspace rows | Schema exists; **unused** |
 | Presence UI | WS `presence` exists; **no client UI** |
-| Tailwind production build | **Not implemented** — Play CDN `vendor/tailwind.js` warns in console |
+| Tailwind production build | **Not implemented** — Play CDN `assets/vendor/tailwind.js` warns in console |
 | HTTPS local | Dev is HTTP (`notes-tasks.local`) |
-| Automated tests | Only `test-realtime.php`; no unit/e2e suite |
-| `composer vendor/` vs frontend `vendor/` | Same directory — Composer packages coexist with alpine/quill files |
+| Automated tests | Only `bin/test-realtime.php`; no unit/e2e suite |
+| `composer vendor/` vs frontend libs | **Split** — Composer `/vendor/` (gitignored); frontend `assets/vendor/` |
 
 ---
 
@@ -330,7 +334,11 @@ Navigation timing load ms, JS heap MB (Chrome), DOM node count, resource count.
 - GitHub: `Pratilectron/notes-tasks` (SSH `github-personal`)
 - README, MIT license, SECURITY, CONTRIBUTING, issue templates
 - Factory reset CLI; default superadmin email `pratilectron@gmail.com`
-- Frontend `vendor/` must be rsynced (was missing on Docker mount)
+- Frontend libs live in `assets/vendor/` (must be rsynced)
+
+### 2026-08-26 — Folder layout
+- `assets/vendor/` frontend; `lib/` PHP helpers; `bin/` CLI; `sql/schema.sql`
+- Composer `vendor/` is PHP-only and gitignored
 - This file rewritten to match running code
 
 ### 2026-08-25 — Quill redo + cross-browser sync
