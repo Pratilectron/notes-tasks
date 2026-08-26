@@ -1,62 +1,131 @@
 # Notes & Tasks OS — App Data & Feature Registry
 
-> Living document. Update whenever a feature is added, edited, hidden, commented, or removed.
+> Living document for agents and humans. Document **what is implemented**, not plans.
+> Plans and backlog live in `tasks.md`.
 
-Last updated: 2026-06-16
-
-## Project overview
-
-**Notes & Tasks OS** is a secure, offline-capable PWA for workspace-based task boards and rich-text notes. Stack:
-
-| Layer | Tech |
-|-------|------|
-| Frontend | Alpine.js, Tailwind (vendor), Quill.js, Phosphor icons |
-| Backend | PHP (`api.php`) session auth + JSON API |
-| Storage | SQLite (default) or MySQL — configurable by superadmin |
-| Realtime | Workerman WebSocket (`realtime-server.php`) + polling fallback |
-| Deploy | Netlify-compatible static + PHP; Docker dev via `php83` container |
-
-**Local path:** `/Users/topnotch/Desktop/SystemOS/Notes&Tasks`  
-**Docker path:** `/var/dev/notes-tasks`  
-**Dev URL:** `http://notes-tasks.local`  
-**Post-edit:** always `rsync` local → `codnetwork/dev/notes-tasks` (see `commands.md`)
+*Last updated: 2026-08-26*
 
 ---
 
-## Core data model (client state)
+## Project overview
 
-Stored in `localStorage` key `notes_os_db` and synced to server `user_states` table.
+**Notes & Tasks OS** is a self-hosted, offline-capable PWA: workspace Kanban boards + Quill notes, session auth, SQLite/MySQL storage, and WebSocket (Workerman) sync with polling fallback.
+
+| Layer | Tech |
+|-------|------|
+| Frontend | Alpine.js, Tailwind Play CDN (`vendor/tailwind.js`), Quill, Phosphor icons |
+| Backend | PHP 8.x (`api.php`) session auth + JSON API |
+| Storage | SQLite default (`data/app.sqlite`) or MySQL (superadmin / env) |
+| Realtime | Workerman WS (`realtime-server.php`) + Channel IPC + `get_state_meta` polling |
+| PWA | `manifest.json`, `sw.js` cache `notes-tasks-os-v6` |
+| Git | https://github.com/Pratilectron/notes-tasks (`main`, SSH host `github-personal`) |
+
+**Edit here:** `/Users/topnotch/Desktop/SystemOS/Notes&Tasks`  
+**Docker mount:** `/var/dev/notes-tasks` (host: `codnetwork/dev/notes-tasks`)  
+**Dev URL:** `http://notes-tasks.local`  
+**Post-edit:** rsync Desktop → Docker mount (see `commands.md`)
+
+This is **not** a Netlify-primary app. PHP + nginx in Docker is the running stack.
+
+---
+
+## File map
+
+```
+index.html              UI shell (Alpine templates)
+app.js                  All client logic (~3590 lines, single Alpine store)
+api.php                 JSON API (auth, admin, state, realtime config)
+style.css               Theme tokens + components; Google Fonts CDN import
+schema.sql              MySQL reference (includes unused collaboration tables)
+sw.js                   Service worker (network-first app.js/index.html)
+manifest.json           PWA manifest
+realtime-server.php     Workerman WS :2346 + HTTP publish :2347 + Channel :2206
+realtime-lib.php        Token HMAC, notify, public WS URL
+test-realtime.php       Smoke test
+reset-install.php       CLI factory reset + seed superadmin
+composer.json           workerman/workerman + workerman/channel
+vendor/                 Frontend JS/CSS (committed) + Composer PHP deps after install
+data/                   Runtime DB, logs, storage config (gitignored content)
+.env                    Secrets (not in git); copy from .env.example
+README.md / LICENSE / SECURITY.md / CONTRIBUTING.md
+commands.md             Dev/deploy commands
+all_data.md             This file
+tasks.md                Backlog + deferred collaboration spec
+```
+
+CLI: `php reset-install.php --confirm` / `--show-code`.
+
+---
+
+## Core data model (client + `user_states`)
+
+**Source of truth for the running app is a JSON blob**, not the native `workspaces` / `tasks` / `notes` tables.
+
+Stored in `localStorage` key `notes_os_db` and persisted via `save_state` into `user_states` (`workspaces_json`, `tasks_json`, `notes_json`, `active_workspace_id`, plus legacy `payload_json`).
 
 ```json
 {
-  "workspaces": [{ "id", "name", "icon", "color", "groups": [{ "id", "name", "color" }] }],
-  "tasks": [{ "id", "workspaceId", "groupId", "title", "done", "priority", "dueDate", "description" }],
-  "notes": [{ "id", "workspaceId", "title", "content", "isPinned", "lastEdited" }],
+  "workspaces": [{
+    "id": "ws-...",
+    "name": "",
+    "icon": "💼",
+    "color": "#0070f3",
+    "groups": [{ "id": "g-...", "name": "", "color": "#..." }]
+  }],
+  "tasks": [{
+    "id": 1234567890,
+    "workspaceId": "ws-...",
+    "groupId": "g-...",
+    "title": "",
+    "done": false,
+    "priority": "low|medium|high|urgent",
+    "dueDate": "YYYY-MM-DD|",
+    "description": "<p>Quill HTML</p>",
+    "positionOrder": 1,
+    "updatedAt": "ISO-8601 (set on Quill text-change; not on every mutation)"
+  }],
+  "notes": [{
+    "id": 1234567890,
+    "workspaceId": "ws-...",
+    "groupId": "" ,
+    "title": "",
+    "content": "<p>Quill HTML</p>",
+    "isPinned": false,
+    "lastEdited": "ISO-8601"
+  }],
   "activeWorkspaceId": "ws-..."
 }
 ```
 
-### Workspaces
+IDs: workspaces/groups often string prefixes (`ws-`, `g-`); new notes/tasks often `Date.now()` numbers. Mixed types are tolerated by `===` only when both sides match.
+
+### Workspaces (implemented)
 - Create, edit, delete, duplicate
-- Custom emoji icon + accent color
-- Column groups (Kanban-style) with reorder (left/right)
-- Import/export JSON templates
-- Context menu actions per workspace
+- Emoji icon + accent color
+- Column groups: add, rename, delete, reorder left/right
+- Delete group: reassign tasks to remaining group, or drop them if last group
+- Duplicate maps group IDs for tasks/notes
+- Sidebar progress meter (done / total)
+- Context menu: edit, duplicate, export, complete-all, delete
 
-### Tasks
-- Kanban board per workspace with drag-and-drop between columns
+### Tasks (implemented)
+- Kanban per workspace; drag-drop between columns and reorder within a column (`positionOrder`)
 - Priority: low / medium / high / urgent
-- Due dates with overdue highlighting
-- Rich-text descriptions via Quill
+- Due dates + overdue highlight; urgent count badge
+- Quill description in slide-over (`#task-rt-editor` stays in DOM; metadata uses `x-if`)
 - Clone, move to another workspace, complete-all (workspace or column)
-- Column-level: rename, delete, clear done tasks
+- Column: rename, delete, clear done
+- Drawer: title, priority, group, due date, done toggle
 
-### Notes
-- Rich-text editor (Quill) per note
-- Pin/unpin, filter tabs (all / pinned / recent)
-- Resizable split pane width (`notes_os_pane_width` in localStorage)
-- Clone, move to another workspace
-- Word count display
+### Notes (implemented)
+- Quill editor; mount `#note-rt-editor-mount` **stays in DOM** (`x-show`), header uses `x-if="activeNote"`
+- Pin/unpin
+- Filter tabs: **all / pinned / grouped** (not “recent”)
+- Resizable split pane (`notes_os_pane_width`, min 250px)
+- Clone, move to another workspace (clears `groupId` on move)
+- Assign note to workspace + column (`groupId`)
+- Word count from stripped HTML
+- Remote refresh without re-click via `activeNoteRemoteSignature` watcher
 
 ---
 
@@ -64,51 +133,79 @@ Stored in `localStorage` key `notes_os_db` and synced to server `user_states` ta
 
 | Theme | ID | Notes |
 |-------|-----|-------|
-| Vercel Light | `vercel-light` | Light neutral palette |
-| Vercel Dark | `vercel-dark` | Default dark mode |
-| System24 | `system24` | CRT/terminal aesthetic, custom phosphor colors |
+| Vercel Light | `vercel-light` | Default light tokens in `:root` |
+| Vercel Dark | `vercel-dark` | Default app theme |
+| System24 | `system24` | CRT scanline, phosphor colors, Fira Code |
 
-- Responsive layout: sidebar collapse, mobile board/notes toggle
-- Global search across tasks + notes
-- Context menus (right-click) for workspaces, groups, tasks, notes, global
-- Toast notifications
-- Onboarding modal (first-time or manual): blank start vs sample data
-- PWA: `manifest.json`, service worker (`sw.js`), installable
+- Sidebar collapse (desktop) / drawer (mobile `<768`)
+- Mobile `viewMode`: `board` | `notes`
+- Global search: workspaces, tasks, notes (capped 5/8/8)
+- Context menus: workspace, group, task, note, empty canvas
+- Toasts (~3.5s)
+- Onboarding: first-time vs manual; blank vs sample data
+- Smart suggestions strip (overdue, empty columns, templates)
+- Built-in workspace templates: Developer Sprint, Creative Design, Academic
+- Account modal tabs: profile, security, admin (role), superadmin (role)
+- Superadmin sidebar: storage, logs, performance snapshot
+- PWA installable; SW network-first for `app.js` + `index.html`
+
+localStorage keys:
+
+| Key | Purpose |
+|-----|---------|
+| `notes_os_db` | Workspace JSON |
+| `notes_os_theme` | Theme id |
+| `notes_os_sys24` | System24 color config |
+| `notes_os_pane_width` | Notes pane px |
+| `notes_os_trusted_devices` | Device tokens keyed by identity |
+| `notes_os_onboarding_<username>` | Onboarding completed flag |
 
 ---
 
 ## Authentication & security
 
 ### Auth flow
-1. **Register** → email verification code (6-digit) via EmailJS
-2. **Login** → password + email code (unless trusted device)
-3. **Trusted devices** — up to 5 per user; token stored in `notes_os_trusted_devices` localStorage
-4. Session via PHP cookies (`SameSite=Lax`, httponly)
+1. **Register** → 6-digit EmailJS code (10 min). First account with no existing admin/superadmin gets `superadmin`.
+2. **Login** uses `identity` (username **or** email) + password.
+3. Trusted device (max 5, UA hash + token hash): skip email code.
+4. Otherwise **always** issues a new email code (overwrites any CLI-seeded `temp_code`).
+5. Session cookie: `HttpOnly`, `SameSite=Lax`, `Secure` only if HTTPS.
 
 ### Roles
 | Role | Capabilities |
 |------|-------------|
-| `user` | Own workspace data |
-| `admin` | User management panel |
-| `superadmin` | Storage config, audit logs, full admin |
+| `user` | Own JSON workspace state |
+| `admin` | User CRUD, suspend, reset password, revoke devices |
+| `superadmin` | Admin + storage driver, audit logs, bootstrap flag |
 
-First registered user becomes `superadmin` if no admin exists yet.
+`can_bootstrap_superadmin` is true when no superadmin exists yet (logged-in user can become one via panel).
 
-### Account features
-- Profile update (username/email, requires current password)
-- Change password (revokes all trusted devices)
-- Forget this device / logout all devices
-- Account suspended → session revoked immediately
+### Account
+- Profile update (username/email) requires current password
+- Change password revokes trusted devices
+- Forget this device / logout all devices / security trust reset
+- Suspended users rejected on login/verify; session role stored in `$_SESSION`
+
+### Hardening in `api.php`
+- JSON CSP / nosniff / DENY frame / no-referrer (API responses only; HTML is separate)
+- `.htaccess` blocks `.env`, most `.json` except `manifest.json`, directory listing
+- `data/.htaccess` Deny from all
+- Passwords: `password_hash` / `password_verify`
+- Realtime tokens: HMAC-SHA256, TTL from env
 
 ---
 
 ## API actions (`api.php`)
 
+All JSON. Typical shape: `{ success, error?, ... }`. Auth via PHP session cookie.
+
 ### Auth
 `register`, `verify_code`, `login`, `check_auth`, `logout`, `get_profile`, `update_profile`, `change_password`, `forget_device`, `logout_all_devices`, `security_trust_reset`
 
 ### Admin
-`admin_list_users`, `admin_create_user`, `admin_update_user`, `admin_set_user_suspension`, `admin_reset_user_password`, `admin_revoke_user_devices`, `admin_delete_user`
+`admin_list_users` (search/role/status/verified/sort, pagination), `admin_create_user`, `admin_update_user`, `admin_set_user_suspension`, `admin_reset_user_password`, `admin_revoke_user_devices`, `admin_delete_user`
+
+Last admin/superadmin cannot be deleted or fully suspended (guards in API).
 
 ### Superadmin
 `superadmin_view_logs`, `superadmin_storage_status`, `superadmin_storage_init`, `superadmin_storage_test`, `superadmin_storage_configure`
@@ -116,131 +213,133 @@ First registered user becomes `superadmin` if no admin exists yet.
 ### State sync
 | Action | Purpose |
 |--------|---------|
-| `save_state` | Persist full workspace JSON; bumps `state_version`; pushes realtime event |
-| `get_state` | Pull full workspace JSON |
-| `get_state_meta` | Version + timestamp only (polling fallback) |
-| `purge_state` | Delete remote state snapshot |
-| `get_realtime_config` | WebSocket URL + signed auth token |
+| `save_state` | Persist JSON; `state_version++`; `realtime_notify(..., 'state_changed', { version, timestamp, tab_id })` |
+| `get_state` | `{ data: { workspaces, tasks, notes, activeWorkspaceId }, version, timestamp }` |
+| `get_state_meta` | version + timestamp only |
+| `purge_state` | Delete that user’s `user_states` row |
+| `get_realtime_config` | `{ ws_url, token, ttl }` |
+
+No collaboration / messaging / buddy actions exist yet.
 
 ---
 
 ## Sync & realtime (current)
 
 ### Local-first writes
-- Every change writes to `localStorage` immediately (instant UI)
-- Cloud save is **debounced 450ms** — coalesces rapid Quill keystrokes into one `save_state` request
+- UI writes `localStorage` immediately
+- Cloud save **debounced 450ms** (`cloudSaveDebounceMs`)
+- In-flight save retries leftover `pendingCloudPayload`
 
-### Realtime transport (primary)
-1. Client calls `get_realtime_config` after login
-2. Connects WebSocket to Workerman (`realtime-server.php`)
-3. Authenticates with HMAC-signed token (`realtime-lib.php`)
-4. On `save_state`, `api.php` publishes `state_changed` event via internal HTTP (`/publish`)
-5. Other tabs/devices receive event → single `get_state` pull
-6. Originating tab identified by `tab_id` — skips self-triggered pull
+### WebSocket (primary)
+1. After login: `get_realtime_config`
+2. Connect `ws://notes-tasks.local/realtime-ws` (nginx → Workerman `:2346`)
+3. Client `auth` + HMAC token; then `presence`
+4. Server rooms: `user:{username}`; HTTP `/publish` on `:2347` → Channel `:2206` → WS
+5. Other tabs get `event: state_changed` → **always** `getCloudState()` (self `tab_id` skipped)
+6. Token refresh ~TTL−120s; reconnect exponential backoff; after **4** failures → polling only
 
-### Fallback (when WebSocket down)
-- Heartbeat polling `get_state_meta` every **5 seconds**
-- Pulls full state only when `version` increases
+Client WS types handled: `auth_ok`, `auth_error`, `event` (`state_changed`). Server also supports `ping`/`pong` and broadcasts `presence` (client does not render presence).
 
-### Quill editor protection
-- `lastLocalEditAt` timestamp on text-change
-- Incoming cloud state preserves active note/task content if edited within last 1.2s (Yjs-like feel without CRDT yet)
+### Fallback
+Heartbeat `get_state_meta` every **5s**; full pull when version increases.
 
-### Files
-| File | Role |
-|------|------|
-| `realtime-server.php` | Workerman WS + internal HTTP publish + Channel IPC |
-| `realtime-lib.php` | Token issue/verify, notify helper, config |
-| `test-realtime.php` | Smoke test: HTTP publish, WS auth/ping, event broadcast |
-| `composer.json` | `workerman/workerman`, `workerman/channel` |
+### Quill
+Unified helpers: `readQuillHtml` / `writeQuillHtml`, `mountNoteEditor` / `mountTaskEditor`, `syncActiveNoteEditorFromState` / `syncActiveTaskEditorFromState`, `syncAllRichTextEditors`.
 
-### Env vars (`.env`)
-`REALTIME_SECRET`, `REALTIME_WS_HOST`, `REALTIME_WS_PORT`, `REALTIME_HTTP_HOST`, `REALTIME_HTTP_PORT`, `REALTIME_PUBLIC_WS_URL`, `REALTIME_TOKEN_TTL`
+Protection:
+- `noteEditorApplyingRemote` / `taskEditorApplyingRemote` skip local save during remote paste
+- Signature skip if content unchanged
+- `lastLocalEditAt` + **1200ms** window: incoming cloud state **keeps local** note/task fields if you were typing (last-write-wins, not CRDT)
+
+`applyIncomingCloudState` restores `activeNoteId` / `editingTaskId` when IDs still exist.
 
 ---
 
 ## Storage backend
 
 ### Drivers
-- **sqlite** (default): `data/app.sqlite` with WAL mode
-- **mysql**: configured via superadmin panel or env (`STORAGE_DRIVER`, `DB_*`)
+- **sqlite** (default): `data/app.sqlite`, WAL
+- **mysql**: `STORAGE_DRIVER` / `data/storage.config.json` / superadmin panel (`DB_*` style host/port/db/user/pass)
 
-### Tables (both drivers)
-`users`, `user_states`, `workspaces`, `workspace_members`, `tasks`, `notes`  
-(Collaboration tables exist in schema for future phase — see `tasks.md`)
+### Tables (both drivers, created on connect)
+`users`, `user_states`, `workspaces`, `workspace_members`, `tasks`, `notes`
+
+**App read/write path uses only `users` + `user_states`.** Other tables are schema-ready for a future relational/collaboration cutover. Native `notes` SQL table has **no `group_id`**; client notes **do** have `groupId`.
 
 ### Legacy
-- `data/users.json` migrated to SQLite on first read
-- `payload_json` legacy column still supported in `user_states`
+- `data/users.json` migrates into SQLite if users table empty
+- `payload_json.db` still honored if present on read
 
-### Audit logs
-- `data/logs/audit.YYYY-MM.log` + `audit.log` mirror
-- Superadmin can search/filter via UI
+### Audit
+- `data/logs/audit.YYYY-MM.log` + `audit.log`
+- Superadmin UI: search, level, action, username, limit
 
 ---
 
 ## Import / export / backup
 
 - Per-workspace JSON export
-- Full database backup/restore (local)
-- Import templates: workspace, task bundle
-- System cleanup modal: clear local and/or remote state
+- Import workspace template JSON (file picker)
+- Download import templates (`workspace` / task-bundle style)
+- Built-in template gallery
+- Full local backup size shown (`getStorageSize`)
+- Cleanup modal: local keys and/or remote `purge_state`
+- `reset-install.php`: wipe SQLite + seed verified superadmin (CLI only)
 
 ---
 
 ## Performance panel (superadmin sidebar)
 
-Tracks: load time, JS heap, DOM node count, resource count
+Navigation timing load ms, JS heap MB (Chrome), DOM node count, resource count.
 
 ---
 
-## Hidden / commented / deferred
+## Env vars
+
+| Key | Role |
+|-----|------|
+| `EMAILJS_SERVICE_ID` / `TEMPLATE_ID` / `PUBLIC_KEY` / `PRIVATE_KEY` | Login/register codes; missing keys log to `data/email_logs.txt` |
+| `REALTIME_SECRET` | Token HMAC + HTTP publish auth (default fallback string if unset — change it) |
+| `REALTIME_WS_HOST` / `REALTIME_WS_PORT` | Workerman WS bind (default `0.0.0.0:2346`) |
+| `REALTIME_HTTP_HOST` / `REALTIME_HTTP_PORT` | Publish bind (default `127.0.0.1:2347`) |
+| `REALTIME_PUBLIC_WS_URL` | Optional override; else same-origin `/realtime-ws` |
+| `REALTIME_TOKEN_TTL` | Seconds (min 60, default 3600) |
+| `STORAGE_DRIVER` | `sqlite` \| `mysql` |
+
+---
+
+## Hidden / deferred / known gaps
 
 | Item | Status |
 |------|--------|
-| `tasks.md` collaboration phase | **Deferred** — messaging, co-buddies, workspace invites |
-| Yjs CRDT for Quill | **Not implemented** — debounce + WS push used instead |
-| SSE fallback | **Not implemented** — WS → polling only |
-| Native relational task/note tables | Schema exists; app still uses JSON blob sync |
-
----
-
-## File map
-
-```
-index.html      — UI shell (Alpine x-data)
-app.js          — All client logic (~3400 lines)
-api.php         — Secure JSON API backend
-style.css       — Theme variables + component styles
-schema.sql      — MySQL reference schema
-sw.js           — Service worker (PWA cache)
-manifest.json   — PWA manifest
-commands.md     — Dev commands reference (always use this)
-all_data.md     — This file
-tasks.md        — Next-phase master prompt (collaboration)
-realtime-server.php / realtime-lib.php
-data/           — SQLite DB, logs, storage config (gitignored content)
-vendor/         — Offline JS/CSS + composer packages
-```
+| Collaboration, invites, chat, Co-Buddies | **Deferred** — spec in `tasks.md` Phase 2; schema stubs unused |
+| Yjs / CRDT Quill | **Not implemented** — debounce + last-write-wins |
+| SSE fallback | **Not implemented** — WS then polling only |
+| Native relational task/note/workspace rows | Schema exists; **unused** |
+| Presence UI | WS `presence` exists; **no client UI** |
+| Tailwind production build | **Not implemented** — Play CDN `vendor/tailwind.js` warns in console |
+| HTTPS local | Dev is HTTP (`notes-tasks.local`) |
+| Automated tests | Only `test-realtime.php`; no unit/e2e suite |
+| `composer vendor/` vs frontend `vendor/` | Same directory — Composer packages coexist with alpine/quill files |
 
 ---
 
 ## Changelog
 
-### 2026-06-16 — Standalone dev site
-- Moved from `erp/.../custom/bleh/Notes&Tasks` to `codnetwork/dev/notes-tasks`
-- Added `notes-tasks.local` nginx vhost + peach `vars/notes-tasks.yml`
-- WebSocket proxied at `/realtime-ws` on same host (no port 2346 in browser)
-- Reconnect backoff: stops WS spam after 4 failures, uses polling
+### 2026-08-26 — Repo + docs + inventory
+- GitHub: `Pratilectron/notes-tasks` (SSH `github-personal`)
+- README, MIT license, SECURITY, CONTRIBUTING, issue templates
+- Factory reset CLI; default superadmin email `pratilectron@gmail.com`
+- Frontend `vendor/` must be rsynced (was missing on Docker mount)
+- This file rewritten to match running code
 
-### 2026-06-16 — Realtime sync fix
-- Fixed cross-worker broadcast via `workerman/channel` (HTTP publish → WS clients)
-- Added `test-realtime.php` smoke test
+### 2026-08-25 — Quill redo + cross-browser sync
+- Getter `activeNoteWorkspaceGroups` (Alpine crash on method-in-template)
+- Note mount stays in DOM; unified note + task Quill + remote signatures
+- `state_changed` always pulls cloud state (not version-gated)
+- SW cache v6; network-first `app.js` / `index.html`
 
-### 2026-06-16 — Realtime sync
-- Added Workerman WebSocket server
-- Debounced cloud saves (450ms)
-- WS push on state change with tab_id dedup
-- Polling fallback when WS unavailable (5s interval)
-- Quill active-editor merge protection on remote pull
-- New API action: `get_realtime_config`
+### 2026-06-16 — Standalone + realtime
+- Moved off ERP path to `codnetwork/dev/notes-tasks` + `notes-tasks.local`
+- WS proxied at `/realtime-ws`; Channel IPC for HTTP publish → WS
+- Debounced saves, tab_id dedup, polling fallback, reconnect backoff
